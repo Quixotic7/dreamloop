@@ -109,11 +109,11 @@ def sketch(params: dict):
     seed = int(params.get("seed") or random.randrange(1, 10 ** 6))
     t0 = time.time()
     g = engine.sketch(dreamer, params.get("prompt") or "", params.get("style") or engine.DEFAULT_STYLE,
-                      n, seed, params.get("quality") or "fast")
+                      n, seed, params.get("quality") or "fast", bool(params.get("colour")))
     out = []
     for k in range(n):
         name = f"{time.strftime('%Y%m%d-%H%M%S')}-{seed}-{k}.png"
-        engine.save_grey(g[k, 0], os.path.join(SKETCHES, name))
+        engine.save_pic(g[k], os.path.join(SKETCHES, name))
         out.append({"src": "sketches/" + name, "prompt": params.get("prompt") or ""})
     return {"sketches": out, "seconds": round(time.time() - t0, 2)}
 
@@ -196,7 +196,15 @@ def export(clip_id: str, look: dict):
             raise HTTPException(400, "the colours must be 2 to 64 red, green, blue values")
     if not 1 <= int(look.get("pixel", 1)) <= 16:
         raise HTTPException(400, "the pixel size must be 1 to 16")
-    frames = np.fromfile(os.path.join(d, "gray.bin"), dtype=np.uint8).reshape(m["frames"], m["h"], m["w"])
+    cols = look.get("colours")
+    if cols is not None:
+        arr = np.array(cols)
+        if arr.ndim != 2 or arr.shape[1] != 3 or not 2 <= arr.shape[0] <= 256 or arr.min() < 0 or arr.max() > 255:
+            raise HTTPException(400, "a palette must be 2 to 256 red, green, blue values")
+    if look.get("bits") is not None and not 1 <= int(look["bits"]) <= 8:
+        raise HTTPException(400, "bits must be 1 to 8")
+    shape = (m["frames"], m["h"], m["w"]) + ((3,) if m.get("channels") == 3 else ())
+    frames = np.fromfile(os.path.join(d, m.get("file") or "gray.bin"), dtype=np.uint8).reshape(shape)
     audio = os.path.join(d, m["audio"]) if m.get("audio") else None
     out = os.path.join(d, "look.mp4")
     try:

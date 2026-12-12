@@ -24,7 +24,14 @@ Fever Dream visualizer (256×136 or 512×272, dithered to two colours).
 
 ![One clip in six palettes: C64, NES, Game Boy, Atari 2600, SNES, Genesis](docs/palettes-sheet.png)
 
-Each clip is saved in `clips/<id>/` as `gray.bin` (8-bit grey frames, `frames × h × w` bytes), `meta.json`
+Those are grey clips laid along one colour ramp. For several hues in one picture, set **PICTURES IN** to
+COLOUR before sketching: the clip is then rendered and saved in colour (`rgb.bin`), and each palette's
+**FULL COLOUR** swatch snaps every pixel to the machine's nearest colour (or, for SNES, Amiga and Genesis,
+to its bits per channel), dithered with the chosen pattern.
+
+![A colour frame as rendered, then in C64, Genesis and Game Boy colours](docs/colour-sheet.png)
+
+Each clip is saved in `clips/<id>/` as `gray.bin` (8-bit grey frames, `frames × h × w` bytes; a colour clip is `rgb.bin`, three bytes a pixel), `meta.json`
 (settings, seed, per-frame audio curves) and the chosen pictures. MP4 export writes `look.mp4` and `look.json`.
 
 ## Setup

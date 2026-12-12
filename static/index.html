@@ -28,7 +28,7 @@ textarea{min-height:58px;resize:vertical;line-height:1.5}
 select{width:100%;background:#0f141c;color:var(--ink);border:1px solid #394351;border-radius:3px;padding:8px;cursor:pointer}select:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 .toggles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.toggles button{padding:7px 2px;font-size:11px}
 .sub2{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
-[hidden]{display:none!important}.ramps{display:flex;flex-wrap:wrap;gap:6px}.ramps button{width:72px;height:26px;padding:0;border:1px solid #394351;border-radius:3px;image-rendering:pixelated}.ramps button[aria-pressed="true"]{outline:2px solid var(--cyan);outline-offset:2px}
+[hidden]{display:none!important}.ramps{display:flex;flex-wrap:wrap;gap:6px}.ramps button{width:72px;height:26px;padding:0;border:1px solid #394351;border-radius:3px;image-rendering:pixelated}.ramps button.full{width:150px}.ramps button[aria-pressed="true"]{outline:2px solid var(--cyan);outline-offset:2px}
 .group{display:flex}.group button{flex:1;border-radius:0;margin-left:-1px;padding:8px 2px;font-size:11px;white-space:nowrap}
 .group button:first-child{border-radius:3px 0 0 3px;margin-left:0}.group button:last-child{border-radius:0 3px 3px 0}
 .row{display:flex;gap:6px;align-items:center}.row>*{flex:1;min-width:0}
@@ -102,6 +102,7 @@ select{width:100%;background:#0f141c;color:var(--ink);border:1px solid #394351;b
 <section class="box"><div class="head"><span>01 // SKETCH</span><span>tags, comma separated</span></div>
 <textarea id="prompt" aria-label="Prompt tags" spellcheck="false" placeholder="giant eye, eyelid, veins"></textarea>
 <div class="field"><label for="stylePreset">STYLE</label><select id="stylePreset"></select></div>
+<div class="field"><div class="lab"><span>PICTURES IN</span><span>colour is for the FULL COLOUR palettes</span></div><div class="group" id="colour" role="group" aria-label="Grey or colour pictures"></div></div>
 <div class="field"><label for="style">STYLE TAGS</label><input type="text" id="style" spellcheck="false"></div>
 <div class="go" style="margin-top:8px;grid-template-columns:1fr 1fr"><button id="surprise" title="Make up a prompt from the settings below and sketch six pictures of it">SURPRISE 6</button><button id="sketch" title="Sketch six pictures of the tags in the box">SKETCH 6</button></div>
 <div class="cands" id="cands"></div>
@@ -164,27 +165,29 @@ function grad(stops,n,bits){const st=fixed(stops),q=255/((1<<bits)-1),out=[];for
   if(!out.length||out[out.length-1].join()!==c.join())out.push(c)}return out}
 const C64="000000 FFFFFF 813338 75CEC8 8E3C97 56AC4D 2E2C9B EDF171 8E5029 553800 C46C71 4A4A4A 7B7B7B A9FF9F 706DEB B2B2B2";
 const tia=s=>fixed("000000 "+s);
+const NES_ALL="000000 7C7C7C 0000FC 0000BC 4428BC 940084 A80020 A81000 881400 503000 007800 006800 005800 004058 BCBCBC 0078F8 0058F8 6844FC D800CC E40058 F83800 E45C10 AC7C00 00B800 00A800 00A844 008888 F8F8F8 3CBCFC 6888FC 9878F8 F878F8 F85898 F87858 FCA044 F8B800 B8F818 58D854 58F898 00E8D8 787878 FCFCFC A4E4FC B8B8F8 D8B8F8 F8B8F8 F8A4C0 F0D0B0 FCE0A8 F8D878 D8F878 B8F8B8 B8F8D8 00FCFC F8D8F8";
+const TIA_ALL="000000 4A4A4A 6F6F6F 8E8E8E AAAAAA C0C0C0 D6D6D6 ECECEC 484800 69690F 86861D A2A22A BBBB35 D2D240 E8E84A FCFC54 7C2C00 904811 A26221 B47A30 C3903D D2A44A DFB755 ECC860 901C00 A33915 B55328 C66C3A D5824A E39759 F0AA67 FCBC74 940000 A71A1A B83232 C84848 D65C5C E46F6F F08080 FC9090 840064 97197A A8308F B846A2 C659B3 D46CC3 E07CD2 EC8CE0 500084 68199A 7D30AD 9246C0 A459D0 B56CE0 C57CEE D48CFC 140090 331AA3 4E32B5 6848C6 7F5CD5 956FE3 A980F0 BC90FC 000094 181AA7 2D32B8 4248C8 545CD6 656FE4 7580F0 8490FC 001C88 183B9D 2D57B0 4272C2 548AD2 65A0E1 75B5EF 84C8FC 003064 185080 2D6D98 4288B0 54A0C5 65B7D9 75CCEB 84E0FC 004030 18624E 2D8169 429E82 54B899 65D1AE 75E7C2 84FCD4 004400 1A661A 328432 48A048 5CBA5C 6FD26F 80E880 90FC90 143C00 355F18 527E2D 6E9C42 87B754 9ED065 B4E775 C8FC84 303800 505916 6D762B 88923E A0AB4F B7C25F CCD86E E0EC7C 482C00 694D14 866A26 A28638 BB9F47 D2B656 E8CC63 FCE070";
 const SYSTEMS={
- c64:{name:"COMMODORE 64",ramps:{BOOT:fixed("2E2C9B 706DEB"),BLUE:fixed("000000 2E2C9B 706DEB 75CEC8 FFFFFF"),FIRE:fixed("000000 553800 813338 8E5029 C46C71 EDF171 FFFFFF"),GREEN:fixed("000000 4A4A4A 56AC4D A9FF9F FFFFFF"),
+ c64:{name:"COMMODORE 64",all:fixed(C64),ramps:{BOOT:fixed("2E2C9B 706DEB"),BLUE:fixed("000000 2E2C9B 706DEB 75CEC8 FFFFFF"),FIRE:fixed("000000 553800 813338 8E5029 C46C71 EDF171 FFFFFF"),GREEN:fixed("000000 4A4A4A 56AC4D A9FF9F FFFFFF"),
    PURPLE:fixed("000000 2E2C9B 8E3C97 C46C71 B2B2B2 FFFFFF"),GREY:fixed("000000 4A4A4A 7B7B7B B2B2B2 FFFFFF"),"ALL 16":fixed(C64).sort((a,b)=>luma(a)-luma(b))}},
- nes:{name:"NES",ramps:{BLUE:fixed("000000 0000BC 0078F8 3CBCFC A4E4FC FCFCFC"),RED:fixed("000000 A81000 F83800 F87858 F0D0B0 FCFCFC"),GREEN:fixed("000000 006800 00A800 58D854 B8F8B8 FCFCFC"),PURPLE:fixed("000000 4428BC 6844FC 9878F8 D8B8F8 FCFCFC"),
+ nes:{name:"NES",all:fixed(NES_ALL),ramps:{BLUE:fixed("000000 0000BC 0078F8 3CBCFC A4E4FC FCFCFC"),RED:fixed("000000 A81000 F83800 F87858 F0D0B0 FCFCFC"),GREEN:fixed("000000 006800 00A800 58D854 B8F8B8 FCFCFC"),PURPLE:fixed("000000 4428BC 6844FC 9878F8 D8B8F8 FCFCFC"),
    MAGENTA:fixed("000000 940084 D800CC F878F8 F8B8F8 FCFCFC"),GOLD:fixed("000000 503000 AC7C00 F8B800 F8D878 FCFCFC"),TEAL:fixed("000000 004058 008888 00E8D8 00FCFC FCFCFC"),GREY:fixed("000000 7C7C7C BCBCBC F8F8F8")}},
- gb:{name:"GAME BOY",ramps:{DMG:fixed("0F380F 306230 8BAC0F 9BBC0F"),POCKET:fixed("1F1F1F 4D533C 8B956D C4CFA1")}},
- atari:{name:"ATARI 2600",ramps:{GREY:tia("4A4A4A 6F6F6F 8E8E8E AAAAAA C0C0C0 D6D6D6 ECECEC"),GOLD:tia("484800 69690F 86861D A2A22A BBBB35 D2D240 E8E84A FCFC54"),ORANGE:tia("901C00 A33915 B55328 C66C3A D5824A E39759 F0AA67 FCBC74"),
+ gb:{name:"GAME BOY",all:fixed("0F380F 306230 8BAC0F 9BBC0F"),ramps:{DMG:fixed("0F380F 306230 8BAC0F 9BBC0F"),POCKET:fixed("1F1F1F 4D533C 8B956D C4CFA1")}},
+ atari:{name:"ATARI 2600",all:fixed(TIA_ALL),ramps:{GREY:tia("4A4A4A 6F6F6F 8E8E8E AAAAAA C0C0C0 D6D6D6 ECECEC"),GOLD:tia("484800 69690F 86861D A2A22A BBBB35 D2D240 E8E84A FCFC54"),ORANGE:tia("901C00 A33915 B55328 C66C3A D5824A E39759 F0AA67 FCBC74"),
    RED:tia("940000 A71A1A B83232 C84848 D65C5C E46F6F F08080 FC9090"),PURPLE:tia("500084 68199A 7D30AD 9246C0 A459D0 B56CE0 C57CEE D48CFC"),BLUE:tia("000094 181AA7 2D32B8 4248C8 545CD6 656FE4 7580F0 8490FC"),
    TEAL:tia("004030 18624E 2D8169 429E82 54B899 65D1AE 75E7C2 84FCD4"),GREEN:tia("004400 1A661A 328432 48A048 5CBA5C 6FD26F 80E880 90FC90")}},
- snes:{name:"SNES",ramps:{TWILIGHT:grad("080818 302060 803080 E06080 F8B080 F8F0C0",12,5),FOREST:grad("001018 104038 208048 88C040 F0F088",12,5),EMBER:grad("100008 601010 C03010 F89020 F8E060 F8F8E0",12,5),
+ snes:{name:"SNES",bits:5,ramps:{TWILIGHT:grad("080818 302060 803080 E06080 F8B080 F8F0C0",12,5),FOREST:grad("001018 104038 208048 88C040 F0F088",12,5),EMBER:grad("100008 601010 C03010 F89020 F8E060 F8F8E0",12,5),
    ICE:grad("000820 103070 2080C0 60D0E8 E8F8F8",12,5),DREAM:grad("100828 4020A0 2090D0 60E0A0 F8F8A0 F8F8F8",12,5)}},
- amiga:{name:"AMIGA",ramps:{WORKBENCH:fixed("000022 0055AA FF8800 FFFFFF"),COPPER:grad("000000 400080 C00060 F08000 F0F000 F0F0F0",16,4),"DEMO BLUE":grad("000010 002060 0060C0 40C0F0 F0F0F0",8,4),
+ amiga:{name:"AMIGA",bits:4,ramps:{WORKBENCH:fixed("000022 0055AA FF8800 FFFFFF"),COPPER:grad("000000 400080 C00060 F08000 F0F000 F0F0F0",16,4),"DEMO BLUE":grad("000010 002060 0060C0 40C0F0 F0F0F0",8,4),
    CHROME:grad("000000 203050 6080A0 C0D0E0 F0F0F0",8,4),SUNSET:grad("100020 602060 D04040 F0A040 F0F0A0",8,4)}},
- genesis:{name:"SEGA GENESIS",ramps:{MIDNIGHT:grad("000000 000060 2040C0 40A0E0 E0E0E0",8,3),BLAST:grad("000000 600020 E02000 E0A000 E0E0A0",8,3),EMERALD:grad("000000 004020 00A040 80E040 E0E0C0",8,3),
+ genesis:{name:"SEGA GENESIS",bits:3,ramps:{MIDNIGHT:grad("000000 000060 2040C0 40A0E0 E0E0E0",8,3),BLAST:grad("000000 600020 E02000 E0A000 E0E0A0",8,3),EMERALD:grad("000000 004020 00A040 80E040 E0E0C0",8,3),
    NEON:grad("000020 6000A0 E000A0 E08060 E0E000",8,3),STEEL:grad("000000 202040 606080 A0A0C0 E0E0E0",8,3)}}};
-const GROUPS={pixel:[1,2,4,8],motion:["tunnel","retreat","spiral","drift","breathe","still"],mirror:["off","mirror","quad"],bars:[2,4,8,16],size:[256,512],loop:["on","off"],quality:["fast","fine"],ink:Object.keys(INKS),
+const GROUPS={colour:["grey","colour"],pixel:[1,2,4,8],motion:["tunnel","retreat","spiral","drift","breathe","still"],mirror:["off","mirror","quad"],bars:[2,4,8,16],size:[256,512],loop:["on","off"],quality:["fast","fine"],ink:Object.keys(INKS),
   pattern:["bayer2","bayer4","bayer8","dots","lines","diag","cross","noise","hard","custom"],scale:[1,2,3],invert:["off","on"]};
 const LABELS={bayer2:"BAYER 2",bayer4:"BAYER 4",bayer8:"BAYER 8",scale:v=>v+"×",pixel:v=>v+"×"};
 const SLIDERS=["speed","mutation","detail","pull","react"],LOOKS=["bright","contrast","gamma"];
 let S=Object.assign({prompt:"giant eye, eyelid, veins",style:DEFAULT_STYLE,chain:[],cands:[],motion:"tunnel",mirror:"off",bars:4,size:256,loop:"on",quality:"fast",ink:"amber",
-  pattern:"bayer4",palette:"1bit",ramp:"",pixel:1,scale:1,invert:"off",bright:0,contrast:100,gamma:100,speed:50,mutation:50,detail:50,pull:60,react:50,bpm:120,seed:"",stylePreset:"dark horror",rlen:4,themes:Object.keys(POOLS),always:""},JSON.parse(localStorage.getItem("dreamloop3")||"{}"));
+  pattern:"bayer4",palette:"1bit",ramp:"",pixel:1,colour:"grey",scale:1,invert:"off",bright:0,contrast:100,gamma:100,speed:50,mutation:50,detail:50,pull:60,react:50,bpm:120,seed:"",stylePreset:"dark horror",rlen:4,themes:Object.keys(POOLS),always:""},JSON.parse(localStorage.getItem("dreamloop3")||"{}"));
 let tile=JSON.parse(localStorage.getItem("dreamloopTile")||"null");     // {w,h,data,name}: the custom pattern
 let audio=null,clip=null,playing=true,soundOn=false,t0=performance.now(),rendering=false,lastN=-1,liveFrame=null;
 const save=()=>localStorage.setItem("dreamloop3",JSON.stringify(S));
@@ -203,24 +206,42 @@ const PATTERNS={bayer2:bayer(2),bayer4:B4,bayer8:bayer(8),
   noise:ranked(64,64,()=>rnd()),hard:{w:1,h:1,data:new Float32Array([127.5])}};
 const matrix=()=>S.pattern==="custom"?(tile||B4):PATTERNS[S.pattern];
 function lut(){const t=new Float32Array(256),g=S.gamma/100,c=S.contrast/100,b=S.bright/100;for(let i=0;i<256;i++){let v=i/255;if(S.invert==="on")v=1-v;v=Math.pow(v,g);v=(v-.5)*c+.5+b;t[i]=Math.max(0,Math.min(1,v))*255}return t}
+const FULL="FULL COLOUR",isFull=()=>!!SYSTEMS[S.palette]&&S.ramp===FULL;
 function ramp(){const sys=SYSTEMS[S.palette];return sys?sys.ramps[S.ramp]||Object.values(sys.ramps)[0]:[PAPER,INKS[S.ink]]}
-// grey -> blocks of S.pixel -> tone -> a place along the ramp -> dithered to the colour either side
-function paint(cv,gray,w,h){if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}const c=cv.getContext("2d"),im=c.createImageData(w,h),d=im.data,M=matrix(),T=lut(),P=ramp(),K=P.length-1,s=S.scale,px=S.pixel||1,gw=Math.ceil(w/px),gh=Math.ceil(h/px);
-  let src=gray;if(px>1){src=new Uint8Array(gw*gh);for(let gy=0;gy<gh;gy++)for(let gx=0;gx<gw;gx++){let t=0,n=0;const y1=Math.min(h,gy*px+px),x1=Math.min(w,gx*px+px);for(let y=gy*px;y<y1;y++)for(let x=gx*px;x<x1;x++){t+=gray[y*w+x];n++}src[gy*gw+gx]=Math.round(t/n)}}
-  const idx=new Uint8Array(gw*gh);for(let y=0,i=0;y<gh;y++){const row=((y/s|0)%M.h)*M.w;for(let x=0;x<gw;x++,i++){const v=T[src[i]]/255*K,a=Math.min(K-1,v|0);idx[i]=(v-a)*255>M.data[row+((x/s|0)%M.w)]?a+1:a}}
-  for(let y=0,o=0;y<h;y++){const r=(y/px|0)*gw;for(let x=0;x<w;x++,o+=4){const p=P[idx[r+(x/px|0)]];d[o]=p[0];d[o+1]=p[1];d[o+2]=p[2];d[o+3]=255}}c.putImageData(im,0,0)}
+const spreadOf=n=>Math.round(255/Math.cbrt(n)*.75),luts=new Map();
+// for every 5-bit-a-channel colour, which of a machine's colours is nearest
+function nearest(pal){if(!luts.has(pal)){const t=new Uint8Array(32768);for(let r=0;r<32;r++)for(let g=0;g<32;g++)for(let b=0;b<32;b++){let best=1<<30,bi=0;const R=r*8+4,G=g*8+4,B=b*8+4;
+  for(let i=0;i<pal.length;i++){const p=pal[i],d=2*(R-p[0])**2+4*(G-p[1])**2+3*(B-p[2])**2;if(d<best){best=d;bi=i}}t[r<<10|g<<5|b]=bi}luts.set(pal,t)}return luts.get(pal)}
+// picture (grey, or RGB when it is three times as long) -> blocks of S.pixel -> tone -> then either
+// a place along the ramp by brightness, or (FULL COLOUR) the machine's nearest colour; both dithered
+function paint(cv,pic,w,h){if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}const c=cv.getContext("2d"),im=c.createImageData(w,h),d=im.data,M=matrix(),T=lut(),s=S.scale,px=S.pixel||1,gw=Math.ceil(w/px),gh=Math.ceil(h/px),ch=pic.length===w*h*3?3:1;
+  let src=pic;if(px>1){src=new Uint8Array(gw*gh*ch);for(let gy=0;gy<gh;gy++)for(let gx=0;gx<gw;gx++){const y1=Math.min(h,gy*px+px),x1=Math.min(w,gx*px+px),n=(y1-gy*px)*(x1-gx*px);
+    for(let k=0;k<ch;k++){let t=0;for(let y=gy*px;y<y1;y++)for(let x=gx*px;x<x1;x++)t+=pic[(y*w+x)*ch+k];src[(gy*gw+gx)*ch+k]=Math.round(t/n)}}}
+  const out=new Uint8Array(gw*gh*3),sys=SYSTEMS[S.palette];
+  if(isFull()){const top=sys.bits?(1<<sys.bits)-1:0,pal=sys.all,L=pal&&nearest(pal),sp=pal?spreadOf(pal.length):0;
+    for(let y=0,i=0;y<gh;y++){const row=((y/s|0)%M.h)*M.w;for(let x=0;x<gw;x++,i++){const t=M.data[row+((x/s|0)%M.w)],o=i*3,r=T[src[i*ch]],g=T[src[i*ch+(ch>1?1:0)]],b=T[src[i*ch+ch-1]];
+      if(top){out[o]=Math.round(Math.min(top,Math.floor(r/255*top+t/255))*255/top);out[o+1]=Math.round(Math.min(top,Math.floor(g/255*top+t/255))*255/top);out[o+2]=Math.round(Math.min(top,Math.floor(b/255*top+t/255))*255/top)}
+      else{const k=(t/255-.5)*sp,q=v=>Math.max(0,Math.min(255,v+k))>>3,p=pal[L[q(r)<<10|q(g)<<5|q(b)]];out[o]=p[0];out[o+1]=p[1];out[o+2]=p[2]}}}}
+  else{const P=ramp(),K=P.length-1;for(let y=0,i=0;y<gh;y++){const row=((y/s|0)%M.h)*M.w;for(let x=0;x<gw;x++,i++){const l=ch>1?(src[i*3]*77+src[i*3+1]*150+src[i*3+2]*29)>>8:src[i],v=T[l]/255*K,a=Math.min(K-1,v|0),p=P[(v-a)*255>M.data[row+((x/s|0)%M.w)]?a+1:a],o=i*3;out[o]=p[0];out[o+1]=p[1];out[o+2]=p[2]}}}
+  for(let y=0,o=0;y<h;y++){const r=(y/px|0)*gw;for(let x=0;x<w;x++,o+=4){const j=(r+(x/px|0))*3;d[o]=out[j];d[o+1]=out[j+1];d[o+2]=out[j+2];d[o+3]=255}}c.putImageData(im,0,0)}
 function drawRamps(){const sys=SYSTEMS[S.palette];$("rampField").hidden=!sys;$("inkField").hidden=!!sys;$("palette").value=sys?S.palette:"1bit";const el=$("ramps");el.innerHTML="";if(!sys)return;
-  if(!sys.ramps[S.ramp])S.ramp=Object.keys(sys.ramps)[0];$("rampName").textContent=S.ramp+" · "+sys.ramps[S.ramp].length+" COLOURS";
-  for(const [name,cols] of Object.entries(sys.ramps)){const b=document.createElement("button");b.title=name;b.setAttribute("aria-label",name+", "+cols.length+" colours");b.setAttribute("aria-pressed",name===S.ramp);
-    b.style.background="linear-gradient(90deg,"+cols.map((c,i)=>`rgb(${c}) ${i/cols.length*100}% ${(i+1)/cols.length*100}%`).join(",")+")";b.onclick=()=>{S.ramp=name;save();drawRamps();repaintAll()};el.appendChild(b)}}
+  if(S.ramp!==FULL&&!sys.ramps[S.ramp])S.ramp=Object.keys(sys.ramps)[0];const count=sys.bits?1<<sys.bits*3:sys.all.length;
+  $("rampName").textContent=S.ramp===FULL?FULL+" · "+count+" COLOURS":S.ramp+" · "+sys.ramps[S.ramp].length+" COLOURS";
+  const stripes=cols=>"linear-gradient(90deg,"+cols.map((c,i)=>`rgb(${c}) ${i/cols.length*100}% ${(i+1)/cols.length*100}%`).join(",")+")";
+  const add=(name,cols,tip)=>{const b=document.createElement("button");b.title=tip;b.setAttribute("aria-label",tip);b.setAttribute("aria-pressed",name===S.ramp);b.style.background=stripes(cols);b.onclick=()=>{S.ramp=name;save();drawRamps();repaintAll()};el.appendChild(b);return b};
+  const q=255/((1<<(sys.bits||8))-1),snap=c=>c.map(v=>Math.round(Math.round(v/q)*q));
+  add(FULL,sys.all||fixed("FF0000 FF8000 FFFF00 00FF00 00FFFF 0000FF FF00FF").map(snap),FULL+": every one of the machine's "+count+" colours. Needs a picture made in colour.").classList.add("full");
+  for(const [name,cols] of Object.entries(sys.ramps))add(name,cols,name+", "+cols.length+" colours")}
 function lookJSON(){const M=matrix(),rows=[];for(let y=0;y<M.h;y++)rows.push(Array.from(M.data.subarray(y*M.w,(y+1)*M.w),v=>Math.round(v*100)/100));
-  return{pattern:S.pattern,matrix:rows,scale:S.scale,bright:S.bright/100,contrast:S.contrast/100,gamma:S.gamma/100,invert:S.invert==="on",ink:INKS[S.ink],paper:PAPER,palette:S.palette,ramp_name:SYSTEMS[S.palette]?S.ramp:"",ramp:ramp(),pixel:S.pixel||1}}
+  return{pattern:S.pattern,matrix:rows,scale:S.scale,bright:S.bright/100,contrast:S.contrast/100,gamma:S.gamma/100,invert:S.invert==="on",ink:INKS[S.ink],paper:PAPER,palette:S.palette,ramp_name:SYSTEMS[S.palette]?S.ramp:"",ramp:ramp(),pixel:S.pixel||1,...(isFull()?{mode:"full",...(SYSTEMS[S.palette].bits?{bits:SYSTEMS[S.palette].bits}:{colours:SYSTEMS[S.palette].all,spread:spreadOf(SYSTEMS[S.palette].all.length)})}:{})}}
 
 // ---- small grey pictures of the chain and the sketches -----------------------------------
 const greys=new Map();       // src -> Uint8Array(256*136) | "loading" | "missing"
+function pix(d,n){let col=false;for(let i=0;i<n&&!col;i+=7)col=Math.abs(d[i*4]-d[i*4+1])>10||Math.abs(d[i*4+1]-d[i*4+2])>10;
+  const o=new Uint8Array(col?n*3:n);if(col)for(let i=0;i<n;i++){o[i*3]=d[i*4];o[i*3+1]=d[i*4+1];o[i*3+2]=d[i*4+2]}else for(let i=0;i<n;i++)o[i]=(d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8;return o}
 function grey(src){if(greys.has(src))return greys.get(src);greys.set(src,"loading");const im=new Image();
   im.onload=()=>{const c=document.createElement("canvas");c.width=256;c.height=136;const g=c.getContext("2d",{willReadFrequently:true}),k=Math.max(256/im.width,136/im.height),w=im.width*k,h=im.height*k;
-    g.drawImage(im,(256-w)/2,(136-h)/2,w,h);const d=g.getImageData(0,0,256,136).data,o=new Uint8Array(256*136);for(let i=0;i<o.length;i++)o[i]=(d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8;greys.set(src,o);repaintSmall()};
+    g.drawImage(im,(256-w)/2,(136-h)/2,w,h);const d=g.getImageData(0,0,256,136).data,o=pix(d,256*136);greys.set(src,o);repaintSmall()};
   im.onerror=()=>{greys.set(src,"missing");S.chain=S.chain.filter(c=>c.src!==src);S.cands=S.cands.filter(c=>c.src!==src);save();drawChain();drawCands()};
   im.src="/"+src;return"loading"}
 function repaintSmall(){document.querySelectorAll("canvas[data-src]").forEach(cv=>{const g=grey(cv.dataset.src);if(g instanceof Uint8Array)paint(cv,g,256,136)})}
@@ -228,7 +249,7 @@ function repaintAll(){repaintSmall();paintView();if(hover&&hover.pic){paint($("s
 // ---- pointing at a sketch or a chain picture shows it, full size, in the scope -----------------
 const fulls=new Map();let hover=null;
 function fullGrey(src){if(!fulls.has(src))fulls.set(src,new Promise((res,rej)=>{const im=new Image();im.onload=()=>{const k=Math.min(1,1024/im.width),w=Math.round(im.width*k),hh=Math.round(im.height*k),cv=document.createElement("canvas");cv.width=w;cv.height=hh;
-  const g=cv.getContext("2d",{willReadFrequently:true});g.drawImage(im,0,0,w,hh);const d=g.getImageData(0,0,w,hh).data,o=new Uint8Array(w*hh);for(let j=0;j<o.length;j++)o[j]=(d[j*4]*77+d[j*4+1]*150+d[j*4+2]*29)>>8;res({g:o,w,h:hh})};
+  const g=cv.getContext("2d",{willReadFrequently:true});g.drawImage(im,0,0,w,hh);const d=g.getImageData(0,0,w,hh).data,o=pix(d,w*hh);res({g:o,w,h:hh})};
   im.onerror=()=>{fulls.delete(src);rej()};im.src="/"+src}));return fulls.get(src)}
 function hoverOn(c){if(drag)return;const hv=hover={src:c.src,pic:null};fullGrey(c.src).then(p=>{if(hover!==hv)return;hv.pic=p;label(p.w,p.h);$("title").textContent="PREVIEW · "+(c.prompt||"(no tags)").toUpperCase();paint($("screen"),p.g,p.w,p.h)}).catch(()=>{})}
 function hoverOff(){if(!hover)return;hover=null;
@@ -277,12 +298,12 @@ function openView(list,i,canAdd){view={list,i,canAdd,look:view?view.look:true,pi
 function closeView(){if(!view)return;const b=view.back;view=null;$("view").classList.remove("on");if(b&&b.isConnected)b.focus()}
 function loadView(){const v=view,c=v.list[v.i],im=new Image();v.pic=null;$("viewInfo").textContent="loading…";
   im.onload=()=>{if(view!==v||v.list[v.i]!==c)return;const k=Math.min(1,1024/im.width),w=Math.round(im.width*k),hh=Math.round(im.height*k),cv=document.createElement("canvas");cv.width=w;cv.height=hh;
-    const g=cv.getContext("2d",{willReadFrequently:true});g.drawImage(im,0,0,w,hh);const d=g.getImageData(0,0,w,hh).data,o=new Uint8Array(w*hh);for(let j=0;j<o.length;j++)o[j]=(d[j*4]*77+d[j*4+1]*150+d[j*4+2]*29)>>8;
+    const g=cv.getContext("2d",{willReadFrequently:true});g.drawImage(im,0,0,w,hh);const d=g.getImageData(0,0,w,hh).data,o=pix(d,w*hh);
     v.pic={g:o,w,h:hh};$("viewInfo").textContent=`${v.i+1} / ${v.list.length} · ${c.prompt||"(no tags)"} · ${im.width}×${im.height}`;paintView()};
   im.onerror=()=>{$("viewInfo").textContent="that picture is no longer on disk"};im.src="/"+c.src}
 function paintView(){if(!view||!view.pic)return;const cv=$("viewCanvas"),{g,w,h}=view.pic;cv.style.aspectRatio=w+"/"+h;$("viewLook").setAttribute("aria-pressed",view.look);
   if(view.look){paint(cv,g,w,h);return}
-  cv.width=w;cv.height=h;const c=cv.getContext("2d"),im=c.createImageData(w,h);for(let j=0;j<g.length;j++){im.data[j*4]=im.data[j*4+1]=im.data[j*4+2]=g[j];im.data[j*4+3]=255}c.putImageData(im,0,0)}
+  cv.width=w;cv.height=h;const c=cv.getContext("2d"),im=c.createImageData(w,h);const k=g.length===w*h*3?3:1;for(let j=0;j<w*h;j++){im.data[j*4]=g[j*k];im.data[j*4+1]=g[j*k+k-1>j*k?j*k+1:j*k];im.data[j*4+2]=g[j*k+k-1];im.data[j*4+3]=255}c.putImageData(im,0,0)}
 function stepView(n){if(!view)return;view.i=(view.i+n+view.list.length)%view.list.length;loadView()}
 $("viewPrev").onclick=()=>stepView(-1);$("viewNext").onclick=()=>stepView(1);$("viewClose").onclick=closeView;
 $("viewLook").onclick=()=>{view.look=!view.look;paintView()};
@@ -318,7 +339,7 @@ for(const f of ["prompt","bpm","seed"])$(f).oninput=e=>{S[f]=e.target.value;save
 $("style").oninput=e=>{S.style=e.target.value;S.stylePreset=Object.keys(STYLES).find(k=>STYLES[k]===S.style.trim())||"custom";$("stylePreset").value=S.stylePreset;save()};
 
 async function doSketch(){if(rendering){say("BUSY RENDERING");return}$("sketch").disabled=true;say("SKETCHING…");
-  try{const r=await fetch("/api/sketch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:S.prompt,style:S.style,n:6,quality:S.quality})});const j=await r.json();
+  try{const r=await fetch("/api/sketch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:S.prompt,style:S.style,n:6,quality:S.quality,colour:S.colour==="colour"})});const j=await r.json();
     if(!r.ok)say(String(j.detail||"sketch failed").toUpperCase());else{S.cands=j.sketches;save();drawCands();say(`6 SKETCHES IN ${j.seconds} S · CLICK TO ADD TO THE CHAIN`)}}
   catch(e){say("SERVER NOT ANSWERING")}$("sketch").disabled=false}
 $("sketch").onclick=doSketch;
@@ -343,7 +364,7 @@ wireDrop($("tileDrop"),$("tilePick"),"image",f=>{const im=new Image();im.onload=
 if(tile)tile.data=new Float32Array(tile.data);
 
 // ---- rendering ---------------------------------------------------------------------------
-function params(test){return{chain:S.chain.map(c=>({prompt:c.prompt,src:c.src})),style:S.style,motion:S.motion,mirror:S.mirror,speed:S.speed/100,mutation:S.mutation/100,detail:S.detail/100,pull:S.pull/100,react:S.react/100,bpm:+S.bpm||120,seed:S.seed===""?null:+S.seed,bars:test?1:S.bars,loop:test?false:S.loop==="on",quality:S.quality,size:S.size,audio:audio&&audio.id,audio_name:audio&&audio.name,test}}
+function params(test){return{chain:S.chain.map(c=>({prompt:c.prompt,src:c.src})),style:S.style,motion:S.motion,mirror:S.mirror,speed:S.speed/100,mutation:S.mutation/100,detail:S.detail/100,pull:S.pull/100,react:S.react/100,bpm:+S.bpm||120,seed:S.seed===""?null:+S.seed,bars:test?1:S.bars,loop:test?false:S.loop==="on",quality:S.quality,size:S.size,colour:S.colour==="colour",audio:audio&&audio.id,audio_name:audio&&audio.name,test}}
 async function start(test){if(rendering){await fetch("/api/cancel",{method:"POST"});return}
   if(!S.chain.length){say("THE CHAIN IS EMPTY: SKETCH, THEN CLICK A PICTURE");return}
   const r=await fetch("/api/render",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(params(test))});
@@ -375,7 +396,7 @@ async function loadClips(select){const list=await (await fetch("/api/clips")).js
   for(const m of list){const b=document.createElement("button");b.className="pic";b.dataset.id=m.id;b.setAttribute("aria-pressed",!!clip&&clip.meta.id===m.id);
     b.innerHTML=`<img src="/clips/${m.id}/thumb.png" alt=""><span></span>`;b.querySelector("span").textContent=`${m.settings.motion} · ${prompts(m)[0]||m.id}`;b.title=prompts(m).join(" → ");b.onclick=()=>openClip(m);el.appendChild(b)}
   if(select){const m=list.find(x=>x.id===select);if(m)await openClip(m)}else if(!clip&&list[0]&&!rendering)await openClip(list[0])}
-async function openClip(m){stopSound();const buf=await (await fetch(`/clips/${m.id}/gray.bin`)).arrayBuffer();clip={meta:m,gray:new Uint8Array(buf)};label(m.w,m.h);t0=performance.now();
+async function openClip(m){stopSound();const buf=await (await fetch(`/clips/${m.id}/${m.file||"gray.bin"}`)).arrayBuffer();clip={meta:m,gray:new Uint8Array(buf)};label(m.w,m.h);t0=performance.now();
   $("title").textContent=m.id.toUpperCase();const s=m.settings;
   $("clipInfo").textContent=`${prompts(m).join(" → ")} · ${m.w}×${m.h} · ${m.seconds}s · ${s.bpm} BPM · seed ${s.seed} · rendered in ${m.render_seconds}s${m.audio_name?" · "+m.audio_name:""}`;
   for(const id of ["useSettings","continue","mp4","del"])$(id).disabled=false;
@@ -384,7 +405,7 @@ async function openClip(m){stopSound();const buf=await (await fetch(`/clips/${m.
 function stopSound(){soundOn=false;$("audio").pause();$("sound").setAttribute("aria-pressed",false);$("sound").textContent="SOUND: OFF"}
 $("sound").onclick=()=>{if(!clip||!clip.meta.audio)return;if(soundOn){stopSound();return}soundOn=true;$("audio").currentTime=0;$("audio").play();$("sound").setAttribute("aria-pressed",true);$("sound").textContent="SOUND: ON";playing=true;$("play").setAttribute("aria-pressed",true)};
 $("play").onclick=()=>{playing=!playing;$("play").setAttribute("aria-pressed",playing);if(playing){t0=performance.now();if(soundOn)$("audio").play()}else $("audio").pause()};
-$("useSettings").onclick=()=>{const s=clip.meta.settings;Object.assign(S,{style:s.style||DEFAULT_STYLE,motion:s.motion,mirror:s.mirror,bars:GROUPS.bars.includes(s.bars)?s.bars:S.bars,loop:s.loop?"on":"off",quality:s.quality||"fast",size:s.size||256,bpm:s.bpm,seed:s.seed});
+$("useSettings").onclick=()=>{const s=clip.meta.settings;S.colour=s.colour?"colour":"grey";Object.assign(S,{style:s.style||DEFAULT_STYLE,motion:s.motion,mirror:s.mirror,bars:GROUPS.bars.includes(s.bars)?s.bars:S.bars,loop:s.loop?"on":"off",quality:s.quality||"fast",size:s.size||256,bpm:s.bpm,seed:s.seed});
   for(const k of SLIDERS)if(s[k]!=null)S[k]=Math.round(s[k]*100);
   if(s.chain){S.chain=s.chain.map(c=>({prompt:c.prompt,src:c.src}));say("CHAIN AND SETTINGS COPIED")}else say("SETTINGS COPIED · THIS OLDER CLIP SAVED NO CHAIN");save();syncInputs();drawChain();drawCands()};
 $("continue").onclick=()=>{const src=`clips/${clip.meta.id}/last.png`;if(S.chain[0]&&S.chain[0].src===src){say("ALREADY AT THE START OF THE CHAIN");return}const p=prompts(clip.meta);S.chain.unshift({prompt:p[p.length-1]||S.prompt,src});save();drawChain();say("THIS CLIP'S LAST FRAME NOW STARTS THE CHAIN")};
@@ -393,7 +414,7 @@ $("mp4").onclick=async()=>{if(!clip)return;say("WRITING MP4…");$("mp4").disabl
 $("del").onclick=async()=>{if(!clip||!confirm("Delete this clip from disk?"))return;const id=clip.meta.id;await fetch("/api/clips/"+id,{method:"DELETE"});S.chain=S.chain.filter(c=>!c.src.startsWith(`clips/${id}/`));save();drawChain();clip=null;stopSound();
   const c=$("screen").getContext("2d");c.fillStyle="#0c0f15";c.fillRect(0,0,$("screen").width,$("screen").height);$("title").textContent="NO CLIP YET";$("clipInfo").textContent="";for(const k of ["useSettings","continue","mp4","del"])$(k).disabled=true;loadClips()};
 
-function showFrame(now){const m=clip.meta,sec=soundOn?$("audio").currentTime:(now-t0)/1000,f=Math.floor(sec*m.fps)%m.frames,n=m.w*m.h;paint($("screen"),clip.gray.subarray(f*n,(f+1)*n),m.w,m.h)}
+function showFrame(now){const m=clip.meta,sec=soundOn?$("audio").currentTime:(now-t0)/1000,f=Math.floor(sec*m.fps)%m.frames,n=m.w*m.h*(m.channels||1);paint($("screen"),clip.gray.subarray(f*n,(f+1)*n),m.w,m.h)}
 function tick(now){if(clip&&!rendering&&playing&&!hover)showFrame(now);requestAnimationFrame(tick)}
 label(256,136);syncInputs();drawChain();drawCands();loadClips();poll();requestAnimationFrame(tick);
 </script></body></html>

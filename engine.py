@@ -168,13 +168,14 @@ def sharpen(g, amount):
     return (g + amount * (g - blur)).clamp(0, 1)
 
 
-def fit_image(path, w, h):
-    im = Image.open(path).convert("L")
+def fit_image(path, w, h, colour=False):
+    im = Image.open(path).convert("RGB" if colour else "L")
     scale = max(w / im.width, h / im.height)
     im = im.resize((max(w, round(im.width * scale)), max(h, round(im.height * scale))), Image.LANCZOS)
     x, y = (im.width - w) // 2, (im.height - h) // 2
     im = im.crop((x, y, x + w, y + h))
-    return torch.from_numpy(np.asarray(im, dtype=np.float32) / 255.0)[None, None]
+    a = torch.from_numpy(np.asarray(im, dtype=np.float32) / 255.0)
+    return a.permute(2, 0, 1)[None] if colour else a[None, None]
 
 
 def smooth(x):
@@ -221,12 +222,14 @@ class Dreamer:
 
     @torch.no_grad()
     def encode(self, g):
-        x = (g.repeat(1, 3, 1, 1) * 2 - 1).to(self.device, torch.float32)
+        x = ((g if g.shape[1] == 3 else g.repeat(1, 3, 1, 1)) * 2 - 1).to(self.device, torch.float32)
         return self.vae.encode(x).latents
 
     @torch.no_grad()
-    def decode(self, lat):
+    def decode(self, lat, colour=False):
         g = (self.vae.decode(lat.float()).sample.clamp(-1, 1) + 1) / 2
+        if colour:
+            return g.cpu()
         return (0.299 * g[:, 0:1] + 0.587 * g[:, 1:2] + 0.114 * g[:, 2:3]).cpu()
 
     @staticmethod
@@ -265,17 +268,23 @@ class Dreamer:
         return x
 
 
-def full_prompt(prompt, style):
+GREY_TAGS = {"monochrome", "greyscale", "grayscale", "black and white"}
+
+
+def full_prompt(prompt, style, colour=False):
+    if colour:      # the style lists ask for grey: take those tags out and ask for colour
+        tags = [t.strip() for t in (style or "").split(",")]
+        style = ", ".join(t for t in tags if t and t.lower() not in GREY_TAGS) + ", vivid colors"
     return ", ".join(s for s in ((prompt or "").strip(" ,"), (style or "").strip(" ,")) if s)
 
 
-def sketch(dreamer, prompt, style, n, seed, quality="fast"):
-    """n quick pictures of one prompt, to choose from. Returns n x 1 x H x W grey."""
+def sketch(dreamer, prompt, style, n, seed, quality="fast", colour=False):
+    """n quick pictures of one prompt, to choose from. Returns n x 1 x H x W grey, or n x 3 in colour."""
     w, h = SIZES.get(quality, SIZES["fast"])
-    emb = dreamer.embed(full_prompt(prompt, style))
+    emb = dreamer.embed(full_prompt(prompt, style, colour))
     with dreamer.lock:
         lat = dreamer.denoise(None, emb, (n, 4, h // 8, w // 8), 1.0, 4, torch.Generator().manual_seed(seed))
-        g = dreamer.decode(lat)
+        g = dreamer.decode(lat, colour)
     # the model's dark pictures often use only the bottom of the range: stretch each to black..white
     flat = g.flatten(1)
     lo = flat.quantile(0.005, dim=1).view(-1, 1, 1, 1)
@@ -283,8 +292,10 @@ def sketch(dreamer, prompt, style, n, seed, quality="fast"):
     return ((g - lo) / (hi - lo + 1e-5)).clamp(0, 1)
 
 
-def save_grey(g, path):
-    Image.fromarray((g.clamp(0, 1).numpy() * 255).astype(np.uint8)).save(path)
+def save_pic(g, path):
+    """g: 1 x H x W grey or 3 x H x W colour, 0..1."""
+    a = (g.clamp(0, 1).numpy() * 255).astype(np.uint8)
+    Image.fromarray(a[0] if a.shape[0] == 1 else a.transpose(1, 2, 0)).save(path)
 
 
 # ---------------------------------------------------------------- render
@@ -322,6 +333,7 @@ def _render(dreamer, p, out_dir, on_frame, should_stop):
     match = float(p.get("_match", TONE_MATCH))
     px = w / 768.0                               # the motion presets are in 768-wide pixels
 
+    colour = bool(p.get("colour"))
     style = (p.get("style") or DEFAULT_STYLE).strip()
     chain = [c for c in (p.get("chain") or []) if (c.get("prompt") or "").strip() or c.get("image_path")]
     if not chain:
@@ -336,26 +348,27 @@ def _render(dreamer, p, out_dir, on_frame, should_stop):
 
     embs, keys = [], []
     for j, c in enumerate(chain):
-        emb = dreamer.embed(full_prompt(c.get("prompt"), style))
+        emb = dreamer.embed(full_prompt(c.get("prompt"), style, colour))
         embs.append(emb)
         if c.get("image_path"):
-            keys.append(flip(fit_image(c["image_path"], w, h)))
+            keys.append(flip(fit_image(c["image_path"], w, h, colour)))
         else:       # a prompt with no picture chosen: make one
-            keys.append(flip(dreamer.decode(dreamer.denoise(None, emb, shape, 1.0, 4, gen_for(700000 + j)))))
+            keys.append(flip(dreamer.decode(dreamer.denoise(None, emb, shape, 1.0, 4, gen_for(700000 + j)), colour)))
     K = len(keys)
     segs = K if loop else max(1, K - 1)
 
     env = envelopes(total, fps, bpm, p.get("audio_path"), float(p.get("audio_offset") or 0))
-    frames = np.zeros((total, oh, ow), dtype=np.uint8)
+    frames = np.zeros((total, oh, ow, 3) if colour else (total, oh, ow), dtype=np.uint8)
     # The spread of greys each frame is pulled part of the way back to the first picture's,
     # so the loop cannot drift to grey, white or black however long it runs.
-    tones = keys[0].flatten().sort().values
+    # In colour each channel is matched on its own, toward the pictures the clip is between.
+    tones = [k[0].flatten(1).sort(dim=1).values for k in keys]
 
-    def finish(g):
+    def finish(g, target):
         if match:
-            flat = g.flatten()
+            flat = g[0].flatten(1)
             matched = torch.empty_like(flat)
-            matched[flat.argsort()] = tones
+            matched.scatter_(1, flat.argsort(dim=1), target)
             g = torch.lerp(g, matched.view_as(g), match)
         return flip(g)
 
@@ -383,9 +396,15 @@ def _render(dreamer, p, out_dir, on_frame, should_stop):
                 feed = torch.lerp(feed, keys[b], 0.45 * pull * smooth((f - 0.45) / 0.5))
             strength = min(0.92, base_strength + react * hit * 0.22)
             lat = dreamer.denoise(dreamer.encode(feed), emb, shape, strength, steps, gen_for(i), fresh)
-            g = finish(dreamer.decode(lat))
+            target = tones[0]
+            if colour and a != b:
+                target = torch.lerp(tones[a], tones[b], smooth(f))
+            elif colour:
+                target = tones[a]
+            g = finish(dreamer.decode(lat, colour), target)
 
-        small = F.adaptive_avg_pool2d(g, (oh, ow))[0, 0]
+        small = F.adaptive_avg_pool2d(g, (oh, ow))[0]
+        small = small.permute(1, 2, 0) if colour else small[0]
         frames[i] = (small * 255).round().clamp(0, 255).byte().numpy()
         if on_frame:
             on_frame(i + 1, total, frames[i], time.time() - t0)
@@ -397,12 +416,15 @@ def _render(dreamer, p, out_dir, on_frame, should_stop):
         frames = frames[:n]
 
     os.makedirs(out_dir, exist_ok=True)
-    frames.tofile(os.path.join(out_dir, "gray.bin"))
-    save_grey(g[0, 0], os.path.join(out_dir, "last.png"))
+    file = "rgb.bin" if colour else "gray.bin"
+    frames.tofile(os.path.join(out_dir, file))
+    save_pic(g[0], os.path.join(out_dir, "last.png"))
     for j, key in enumerate(keys):               # kept so the chain can be loaded again later
-        save_grey(key[0, 0], os.path.join(out_dir, f"key_{j}.png"))
+        save_pic(key[0], os.path.join(out_dir, f"key_{j}.png"))
     thumb = frames[n // 2]
-    Image.fromarray(((thumb / 255.0 > bayer_mask(oh, ow)) * 255).astype(np.uint8)).save(os.path.join(out_dir, "thumb.png"))
+    if not colour:
+        thumb = ((thumb / 255.0 > bayer_mask(oh, ow)) * 255).astype(np.uint8)
+    Image.fromarray(thumb).save(os.path.join(out_dir, "thumb.png"))
 
     audio_file = None
     if p.get("audio_path"):
@@ -415,12 +437,13 @@ def _render(dreamer, p, out_dir, on_frame, should_stop):
 
     settings = {key: p.get(key) for key in ("style", "motion", "mirror", "mutation", "speed", "detail", "pull",
                                              "react", "bars", "loop", "quality", "size")}
+    settings["colour"] = colour
     settings.update(bpm=bpm, seed=seed, chain=[
         {"prompt": c.get("prompt") or "", "src": f"clips/{os.path.basename(out_dir)}/key_{j}.png"}
         for j, c in enumerate(chain)])
     meta = {
         "id": os.path.basename(out_dir), "made": time.strftime("%Y-%m-%d %H:%M"),
-        "w": ow, "h": oh, "fps": fps, "frames": int(n), "seconds": round(n / fps, 2),
+        "w": ow, "h": oh, "channels": 3 if colour else 1, "file": file, "fps": fps, "frames": int(n), "seconds": round(n / fps, 2),
         "audio": audio_file, "audio_name": p.get("audio_name"), "render_seconds": round(time.time() - t0, 1),
         "settings": settings,
         "envelopes": {name: [round(float(v), 3) for v in curve[:n]] for name, curve in env.items()},
@@ -441,36 +464,83 @@ def apply_tone(v, look):
     return np.clip(v, 0, 1)
 
 
+def luma(a):
+    """RGB (..., 3) to grey with the page's whole-number sums."""
+    a = a.astype(np.int32)
+    return (a[..., 0] * 77 + a[..., 1] * 150 + a[..., 2] * 29) >> 8
+
+
+_luts = {}
+
+
+def nearest_lut(colours):
+    """For every 5-bit-a-channel colour, which of a machine's colours is nearest."""
+    key = tuple(map(tuple, colours))
+    if key not in _luts:
+        pal = np.array(colours, np.int32)
+        c = np.arange(32, dtype=np.int32) * 8 + 4
+        r, g, b = np.meshgrid(c, c, c, indexing="ij")
+        best = np.full(r.shape, 1 << 30, np.int32)
+        idx = np.zeros(r.shape, np.uint8)
+        for i, (pr, pg, pb) in enumerate(pal):
+            d = 2 * (r - pr) ** 2 + 4 * (g - pg) ** 2 + 3 * (b - pb) ** 2
+            better = d < best
+            best[better] = d[better]
+            idx[better] = i
+        _luts[key] = idx
+    return _luts[key]
+
+
 def colour_frames(frames, look):
-    """Grey frames (n, h, w) to RGB in a look, with the same sums as the page's paint().
-    look: {"matrix": rows of 0..255 thresholds, "scale", "bright", "contrast", "gamma", "invert",
-    "ramp": colours dark to light (or "ink" and "paper" for two), "pixel": block size}."""
-    n, h, w = frames.shape
-    ramp = look.get("ramp") or [look.get("paper") or (12, 15, 21), look.get("ink") or (245, 128, 37)]
-    ramp = np.array(ramp, np.uint8)
-    k = len(ramp) - 1
+    """Frames, grey (n, h, w) or colour (n, h, w, 3), to RGB in a look, with the same sums as the
+    page's paint(). look: {"matrix": rows of 0..255 thresholds, "scale", "bright", "contrast",
+    "gamma", "invert", "pixel": block size} and either "ramp": colours dark to light that the
+    picture's greys are spread along (or "ink" and "paper" for two), or "mode": "full" with
+    "colours" (a machine's whole palette, plus "spread") or "bits" (levels per channel)."""
+    n, h, w = frames.shape[:3]
     px = max(1, int(look.get("pixel", 1)))
     gh, gw = -(-h // px), -(-w // px)
     m = np.array(look.get("matrix") or ((BAYER4 + 0.5) / 16 * 255), dtype=np.float32)
     s = max(1, int(look.get("scale", 1)))
     m = np.kron(m, np.ones((s, s), dtype=np.float32))
     thr = np.tile(m, (gh // m.shape[0] + 1, gw // m.shape[1] + 1))[:gh, :gw]
-    g = frames.astype(np.float32)
+    g = frames
     if px > 1:
-        g = np.pad(g, ((0, 0), (0, gh * px - h), (0, gw * px - w)), mode="edge")
-        g = np.round(g.reshape(n, gh, px, gw, px).mean(axis=(2, 4)))
-    v = apply_tone(g / 255.0, look) * k
-    a = np.minimum(k - 1, v.astype(np.int32))
-    idx = a + ((v - a) * 255.0 > thr[None])
+        pad = ((0, 0), (0, gh * px - h), (0, gw * px - w)) + (((0, 0),) if frames.ndim == 4 else ())
+        g = np.pad(g.astype(np.float32), pad, mode="edge")
+        g = g.reshape((n, gh, px, gw, px) + g.shape[3:]).mean(axis=(2, 4))
+        g = np.floor(g + 0.5).astype(np.uint8)
+    full = look.get("mode") == "full" and (look.get("bits") or look.get("colours"))
+    if full:
+        if g.ndim == 3:
+            g = np.repeat(g[..., None], 3, axis=3)
+        v = apply_tone(g.astype(np.float32) / 255.0, look) * 255.0
+        t = thr[None, :, :, None]
+        if look.get("bits"):
+            top = (1 << int(look["bits"])) - 1
+            q = np.clip(np.floor(v / 255.0 * top + t / 255.0), 0, top)
+            out = np.floor(q * 255.0 / top + 0.5).astype(np.uint8)
+        else:
+            c = np.clip(v + (t / 255.0 - 0.5) * float(look.get("spread", 64)), 0, 255).astype(np.int32) >> 3
+            out = np.array(look["colours"], np.uint8)[nearest_lut(look["colours"])[c[..., 0], c[..., 1], c[..., 2]]]
+    else:
+        if g.ndim == 4:
+            g = luma(g)
+        ramp = look.get("ramp") or [look.get("paper") or (12, 15, 21), look.get("ink") or (245, 128, 37)]
+        ramp = np.array(ramp, np.uint8)
+        k = len(ramp) - 1
+        v = apply_tone(g.astype(np.float32) / 255.0, look) * k
+        a = np.minimum(k - 1, v.astype(np.int32))
+        out = ramp[a + ((v - a) * 255.0 > thr[None])]
     if px > 1:
-        idx = idx.repeat(px, axis=1).repeat(px, axis=2)[:, :h, :w]
-    return ramp[idx]
+        out = out.repeat(px, axis=1).repeat(px, axis=2)[:, :h, :w]
+    return out
 
 
 def write_mp4(frames, fps, path, look=None, audio=None):
     """An MP4 of grey frames in a look (see colour_frames). No look = Bayer 4x4 in amber."""
     look = look or {}
-    n, h, w = frames.shape
+    n, h, w = frames.shape[:3]
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
            "-r", str(fps), "-i", "-"]
     if audio:
