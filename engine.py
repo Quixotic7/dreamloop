@@ -311,10 +311,27 @@ def sketch(dreamer, prompt, style, n, seed, quality="fast", colour=False, size=2
         lat = dreamer.denoise(None, emb, (n, 4, h // 8, w // 8), 1.0, 4, torch.Generator().manual_seed(seed))
         g = dreamer.decode(lat, colour)
     # the model's dark pictures often use only the bottom of the range: stretch each to black..white
+    return stretch(g)
+
+
+def stretch(g):
     flat = g.flatten(1)
     lo = flat.quantile(0.005, dim=1).view(-1, 1, 1, 1)
     hi = flat.quantile(0.995, dim=1).view(-1, 1, 1, 1)
     return ((g - lo) / (hi - lo + 1e-5)).clamp(0, 1)
+
+
+def redraw(dreamer, image_path, prompt, style, seed, quality="fast", colour=False, size=256, change=0.6):
+    """A picture painted again from itself: the layout stays, the style, size and colour are
+    the ones given. change 0..1 is how far it may move from the original."""
+    _, (w, h) = sizes(size, quality)
+    emb = dreamer.embed(full_prompt(prompt, style, colour))
+    src = fit_image(image_path, w, h, colour)
+    with dreamer.lock:
+        lat = dreamer.denoise(dreamer.encode(src), emb, (1, 4, h // 8, w // 8), min(0.95, max(0.2, change)), 4,
+                              torch.Generator().manual_seed(seed))
+        g = dreamer.decode(lat, colour)
+    return stretch(g)
 
 
 def save_pic(g, path):

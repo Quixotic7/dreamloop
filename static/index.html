@@ -73,13 +73,14 @@ select{width:100%;background:#0f141c;color:var(--ink);border:1px solid #394351;b
 <div class="toolbar">
 <button id="play" aria-pressed="true">PLAY</button>
 <button id="sound" aria-pressed="false">SOUND: OFF</button>
-<button id="useSettings" class="push" disabled title="Copy this clip's chain, settings and seed into the panels">USE SETTINGS</button>
+<button id="useSettings" class="push" disabled title="Load this clip back in: its chain of pictures and tags, style, motion, size, colour, tempo and seed go into the panels, ready to change and dream again">LOAD THIS CLIP</button>
 <button id="continue" disabled title="Put this clip's last frame at the start of the chain">CONTINUE FROM END</button>
 <button id="mp4" disabled title="Save an MP4 in the look shown">MP4</button>
 <button id="del" disabled>DELETE</button>
 </div><div class="info" id="clipInfo"></div></section>
 
-<section class="box"><div class="head"><span>CHAIN</span><span id="chainCount"></span></div><div class="chain" id="chain"></div></section>
+<section class="box"><div class="head"><span>CHAIN</span><span id="chainCount"></span></div>
+<div class="row" style="margin-bottom:8px"><button id="redraw" style="flex:2" title="Paint every chain picture again from itself, in the STYLE, SIZE and PICTURES IN chosen now. The layouts stay; CHANGE sets how far they may move. Use it after LOAD THIS CLIP to remake a clip in another style, size or in colour.">REDRAW CHAIN IN THIS STYLE</button><label for="change" style="flex:1;font-size:11px;color:var(--muted);text-align:right">CHANGE <output id="changeV"></output></label><input id="change" type="range" min="20" max="90" style="flex:2"></div><div class="chain" id="chain"></div></section>
 
 <section class="box"><div class="head"><span>LOOK</span><span>live: changes every picture, nothing is re-rendered</span></div>
 <div class="cols">
@@ -197,9 +198,9 @@ const SYSTEMS={
 const GROUPS={mood:["dark","mixed","bright"],colour:["grey","colour"],pixel:[1,2,4,8],motion:["tunnel","retreat","spiral","drift","orbit","look","breathe","still"],mirror:["off","mirror","quad"],bars:[2,4,8,16],size:[256,512,640],loop:["on","off"],quality:["fast","fine"],ink:Object.keys(INKS),
   pattern:["bayer2","bayer4","bayer8","dots","lines","diag","cross","noise","hard","custom"],scale:[1,2,3],invert:["off","on"]};
 const LABELS={bayer2:"BAYER 2",bayer4:"BAYER 4",bayer8:"BAYER 8",scale:v=>v+"×",pixel:v=>v+"×",size:v=>({256:"256×136",512:"512×272",640:"640×264"})[v]};
-const SLIDERS=["speed","mutation","detail","pull","react"],LOOKS=["bright","contrast","gamma"];
+const SLIDERS=["speed","mutation","detail","pull","react","change"],LOOKS=["bright","contrast","gamma"];
 let S=Object.assign({prompt:"giant eye, eyelid, veins",style:DEFAULT_STYLE,chain:[],cands:[],motion:"tunnel",mirror:"off",bars:4,size:256,loop:"on",quality:"fast",ink:"amber",
-  pattern:"bayer4",palette:"1bit",ramp:"",pixel:1,colour:"grey",scale:1,invert:"off",bright:0,contrast:100,gamma:100,speed:50,mutation:50,detail:50,pull:60,react:50,bpm:120,seed:"",stylePreset:"dark horror",rlen:4,themes:Object.keys(POOLS),always:"",myStyles:{},mood:"mixed"},JSON.parse(localStorage.getItem("dreamloop3")||"{}"));
+  pattern:"bayer4",palette:"1bit",ramp:"",pixel:1,colour:"grey",scale:1,invert:"off",bright:0,contrast:100,gamma:100,speed:50,mutation:50,detail:50,pull:60,react:50,bpm:120,seed:"",stylePreset:"dark horror",rlen:4,themes:Object.keys(POOLS),always:"",myStyles:{},mood:"mixed",change:60},JSON.parse(localStorage.getItem("dreamloop3")||"{}"));
 let tile=JSON.parse(localStorage.getItem("dreamloopTile")||"null");     // {w,h,data,name}: the custom pattern
 let audio=null,clip=null,playing=true,soundOn=false,t0=performance.now(),rendering=false,lastN=-1,liveFrame=null;
 const save=()=>localStorage.setItem("dreamloop3",JSON.stringify(S));
@@ -403,6 +404,10 @@ async function start(test){if(rendering){await fetch("/api/cancel",{method:"POST
   const r=await fetch("/api/render",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(params(test))});
   if(!r.ok){say(((await r.json()).detail||"could not start").toUpperCase());return}
   stopSound();hover=null;rendering=true;lastN=-1;liveFrame=null;setBusy(true);poll()}
+$("redraw").onclick=async()=>{if(rendering){say("BUSY RENDERING");return}if(!S.chain.length){say("THE CHAIN IS EMPTY");return}const b=$("redraw");b.disabled=true;let done=0;
+  try{for(const c of S.chain.slice()){say(`REDRAWING ${done+1} / ${S.chain.length}`);const r=await fetch("/api/redraw",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({src:c.src,prompt:c.prompt,style:S.style,quality:S.quality,size:S.size,colour:S.colour==="colour",change:S.change/100})});
+      if(!r.ok){say(String((await r.json()).detail||"could not redraw").toUpperCase());break}c.src=(await r.json()).src;done++;save();drawChain()}
+    if(done===S.chain.length)say("CHAIN REDRAWN · PRESS DREAM")}catch(e){say("SERVER NOT ANSWERING")}b.disabled=false};
 $("dream").onclick=()=>start(false);$("test").onclick=()=>start(true);
 function setBusy(b){$("dream").textContent=b?"STOP":"DREAM";$("test").disabled=b}
 function label(w,h){$("screen").style.aspectRatio=w+"/"+h;$("px").textContent=`${w}×${h} VIRTUAL PX · 12 FPS`}

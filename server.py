@@ -118,6 +118,23 @@ def sketch(params: dict):
     return {"sketches": out, "seconds": round(time.time() - t0, 2)}
 
 
+@app.post("/api/redraw")
+def redraw(params: dict):
+    """One chain picture painted again from itself in the style, size and colour given."""
+    if not dreamer.ready:
+        raise HTTPException(409, "model still loading")
+    if job.get("state") == "running":
+        raise HTTPException(409, "busy rendering")
+    path = resolve_src(params.get("src"))
+    seed = int(params.get("seed") or random.randrange(1, 10 ** 6))
+    g = engine.redraw(dreamer, path, params.get("prompt") or "", params.get("style") or engine.DEFAULT_STYLE, seed,
+                      params.get("quality") or "fast", bool(params.get("colour")), params.get("size") or 256,
+                      float(params.get("change") or 0.6))
+    name = f"{time.strftime('%Y%m%d-%H%M%S')}-{seed}-r{uuid.uuid4().hex[:4]}.png"
+    engine.save_pic(g[0], os.path.join(SKETCHES, name))
+    return {"src": "sketches/" + name, "prompt": params.get("prompt") or ""}
+
+
 @app.post("/api/render")
 def start(params: dict):
     if not dreamer.ready:
