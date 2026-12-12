@@ -1,0 +1,18 @@
+[project]
+name = "dreamloop"
+version = "0.1.0"
+description = "Deforum-style evolving 1-bit visuals for Fever Dream"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "torch>=2.4",
+    "diffusers>=0.30",
+    "transformers>=4.44",
+    "accelerate",
+    "peft",
+    "safetensors",
+    "pillow",
+    "numpy",
+    "fastapi",
+    "uvicorn",
+    "python-multipart",
+]

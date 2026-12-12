@@ -1,0 +1,465 @@
+"""Dreamloop engine: a Deforum-style feedback loop for 1-bit Fever Dream visuals.
+
+Each frame: take the last frame, move it a little (zoom / turn / slide), feed it
+back through SD 1.5 + LCM at low strength with a new seed and a slowly morphing
+prompt. The output is cut to 256x136 grey, which the page dithers with Bayer 4x4.
+"""
+import json
+import math
+import os
+import subprocess
+import threading
+import time
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MODELS = os.path.join(HERE, "models")
+BASE_MODEL = "Lykon/dreamshaper-8"            # an SD 1.5 fine-tune: follows tags, draws dark pictures unaided
+LCM_LORA = "latent-consistency/lcm-lora-sdv1-5"
+TINY_VAE = "madebyollin/taesd"
+
+OUT_W, OUT_H = 256, 136          # the visualizer's virtual pixels
+FPS = 12
+SIZES = {"fast": (512, 272), "fine": (768, 408)}     # the size the model paints at
+TONE_MATCH = 0.3
+
+DEFAULT_STYLE = ("monochrome, greyscale, dark, horror, surreal, chiaroscuro, dramatic lighting, "
+                 "black background, intricate, detailed, masterpiece, best quality")
+
+BAYER4 = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], dtype=np.float32)
+
+
+def bayer_mask(h, w):
+    return (np.tile(BAYER4, (h // 4 + 1, w // 4 + 1))[:h, :w] + 0.5) / 16.0
+
+
+# name: (zoom per frame, turn in degrees per frame, slide x px, slide y px, breathe)
+MOTIONS = {
+    "tunnel":  (1.030, 0.0, 0, 0, 0.0),
+    "retreat": (0.972, 0.0, 0, 0, 0.0),
+    "spiral":  (1.024, 1.1, 0, 0, 0.0),
+    "drift":   (1.000, 0.0, 7, 0, 0.0),
+    "breathe": (1.000, 0.0, 0, 0, 0.035),
+    "still":   (1.000, 0.0, 0, 0, 0.0),
+}
+
+
+class Cancelled(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- audio
+
+def read_audio(path, sr=22050, offset=0.0, seconds=None):
+    cmd = ["ffmpeg", "-v", "error", "-ss", str(offset), "-i", path]
+    if seconds:
+        cmd += ["-t", str(seconds)]
+    cmd += ["-ac", "1", "-ar", str(sr), "-f", "f32le", "-"]
+    raw = subprocess.run(cmd, capture_output=True, check=True).stdout
+    return np.frombuffer(raw, dtype=np.float32), sr
+
+
+def _stft_bands(y, sr, n_fft=1024, hop=256):
+    if len(y) < n_fft:
+        y = np.pad(y, (0, n_fft - len(y)))
+    n = 1 + (len(y) - n_fft) // hop
+    idx = np.arange(n_fft)[None, :] + hop * np.arange(n)[:, None]
+    mag = np.abs(np.fft.rfft(y[idx] * np.hanning(n_fft), axis=1))
+    freqs = np.fft.rfftfreq(n_fft, 1 / sr)
+    bass = mag[:, (freqs > 30) & (freqs < 150)].mean(axis=1)
+    high = mag[:, freqs > 4000].mean(axis=1)
+    logm = np.log1p(mag * 10)
+    flux = np.maximum(0, np.diff(logm, axis=0, prepend=logm[:1])).sum(axis=1)
+    return bass, high, flux, sr / hop
+
+
+def estimate_bpm(flux, rate):
+    f = flux - flux.mean()
+    if len(f) < rate * 4 or not f.any():
+        return None
+    best, best_bpm = -1e18, None
+    for bpm in np.arange(70, 180.5, 0.5):
+        lag = 60.0 / bpm * rate
+        score = 0.0
+        for mult, w in ((1, 1.0), (2, 0.5), (4, 0.25)):
+            l = int(round(lag * mult))
+            if l < len(f):
+                score += w * float(np.dot(f[:-l], f[l:])) / (len(f) - l)
+        if score > best:
+            best, best_bpm = score, float(bpm)
+    return best_bpm
+
+
+def audio_info(path):
+    """Tempo guess and length, for the page to show right after a track is dropped."""
+    y, sr = read_audio(path, seconds=90)
+    _, _, flux, rate = _stft_bands(y, sr)
+    dur = float(subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+        capture_output=True, text=True).stdout.strip() or 0)
+    bpm = estimate_bpm(flux, rate)
+    return {"bpm": round(bpm) if bpm else None, "duration": dur}
+
+
+def _per_frame(x, rate, n_frames, fps):
+    out = np.zeros(n_frames, dtype=np.float32)
+    for i in range(n_frames):
+        a, b = int(i / fps * rate), int((i + 1) / fps * rate)
+        seg = x[a:max(b, a + 1)]
+        out[i] = seg.max() if len(seg) else 0.0
+    top = np.percentile(out, 95) if out.any() else 1.0
+    return np.clip(out / (top + 1e-9), 0, 1)
+
+
+def _decay(x, keep):
+    out, v = np.zeros_like(x), 0.0
+    for i, s in enumerate(x):
+        v = max(float(s), v * keep)
+        out[i] = v
+    return out
+
+
+def envelopes(n_frames, fps, bpm, audio_path=None, offset=0.0):
+    """Per-frame 0..1 curves: bass (push), hit (change), high (shimmer)."""
+    if audio_path:
+        y, sr = read_audio(audio_path, offset=offset, seconds=n_frames / fps + 0.5)
+        bass, high, flux, rate = _stft_bands(y, sr)
+        return {
+            "bass": _decay(_per_frame(bass, rate, n_frames, fps), 0.55),
+            "hit": _decay(_per_frame(flux, rate, n_frames, fps) ** 2, 0.45),
+            "high": _decay(_per_frame(high, rate, n_frames, fps), 0.6),
+        }
+    t = np.arange(n_frames) / fps
+    beat = (t * bpm / 60.0) % 1.0
+    pulse = np.exp(-beat * 5.0).astype(np.float32)
+    return {"bass": pulse, "hit": pulse * 0.6, "high": np.zeros(n_frames, dtype=np.float32)}
+
+
+# ---------------------------------------------------------------- picture helpers
+
+def warp(img, zoom, turn_deg, tx_px, ty_px):
+    """img: 1x1xHxW float (cpu). Zoom, turn and slide with mirrored edges."""
+    _, _, h, w = img.shape
+    a = math.radians(turn_deg)
+    c, s = math.cos(a) / zoom, math.sin(a) / zoom
+    theta = torch.tensor([[[c, -s * h / w, 2 * tx_px / w],
+                           [s * w / h, c, 2 * ty_px / h]]], dtype=torch.float32)
+    grid = F.affine_grid(theta, img.shape, align_corners=False)
+    return F.grid_sample(img, grid, mode="bilinear", padding_mode="reflection", align_corners=False)
+
+
+def mirror(img, mode):
+    _, _, h, w = img.shape
+    if mode in ("mirror", "quad"):
+        left = img[..., : w // 2]
+        img = torch.cat([left, left.flip(-1)], dim=-1)
+    if mode == "quad":
+        top = img[..., : h // 2, :]
+        img = torch.cat([top, top.flip(-2)], dim=-2)
+    return img
+
+
+def sharpen(g, amount):
+    blur = F.avg_pool2d(F.pad(g, (1, 1, 1, 1), mode="replicate"), 3, stride=1)
+    return (g + amount * (g - blur)).clamp(0, 1)
+
+
+def fit_image(path, w, h):
+    im = Image.open(path).convert("L")
+    scale = max(w / im.width, h / im.height)
+    im = im.resize((max(w, round(im.width * scale)), max(h, round(im.height * scale))), Image.LANCZOS)
+    x, y = (im.width - w) // 2, (im.height - h) // 2
+    im = im.crop((x, y, x + w, y + h))
+    return torch.from_numpy(np.asarray(im, dtype=np.float32) / 255.0)[None, None]
+
+
+def smooth(x):
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+
+
+# ---------------------------------------------------------------- the model
+
+class Dreamer:
+    def __init__(self):
+        self.ready = False
+        self.error = None
+        self.device = "mps" if torch.backends.mps.is_available() else "cpu"
+        self.lock = threading.Lock()      # one job on the GPU at a time (a sketch or a render)
+
+    def load(self):
+        try:
+            from diffusers import AutoencoderTiny, StableDiffusionPipeline
+            pipe = StableDiffusionPipeline.from_pretrained(
+                BASE_MODEL, torch_dtype=torch.float16, variant="fp16",
+                safety_checker=None, cache_dir=MODELS, local_files_only=True)
+            pipe.load_lora_weights(LCM_LORA, weight_name="pytorch_lora_weights.safetensors",
+                                   cache_dir=MODELS, local_files_only=True)
+            pipe.fuse_lora()
+            pipe.unload_lora_weights()
+            self.unet = pipe.unet.to(self.device).eval()
+            # the tiny autoencoder: 20 ms to go to and from a picture, where the full one takes 240
+            self.vae = AutoencoderTiny.from_pretrained(TINY_VAE, cache_dir=MODELS, local_files_only=True
+                                                       ).to(self.device, torch.float32).eval()
+            self.text = pipe.text_encoder.to(self.device).eval()
+            self.tok = pipe.tokenizer
+            self.acp = pipe.scheduler.alphas_cumprod.float()
+            self.ready = True
+        except Exception as e:  # shown in the page
+            self.error = f"{type(e).__name__}: {e}"
+            raise
+
+    @torch.no_grad()
+    def embed(self, prompt):
+        ids = self.tok(prompt, padding="max_length", max_length=self.tok.model_max_length,
+                       truncation=True, return_tensors="pt").input_ids
+        return self.text(ids.to(self.device))[0]
+
+    @torch.no_grad()
+    def encode(self, g):
+        x = (g.repeat(1, 3, 1, 1) * 2 - 1).to(self.device, torch.float32)
+        return self.vae.encode(x).latents
+
+    @torch.no_grad()
+    def decode(self, lat):
+        g = (self.vae.decode(lat.float()).sample.clamp(-1, 1) + 1) / 2
+        return (0.299 * g[:, 0:1] + 0.587 * g[:, 1:2] + 0.114 * g[:, 2:3]).cpu()
+
+    @staticmethod
+    def _timesteps(t_start, steps):
+        out = []
+        for i in range(steps):
+            t = t_start * (1 - i / steps)
+            t = int(min(999, max(19, round((t + 1) / 20) * 20 - 1)))
+            if not out or t < out[-1]:
+                out.append(t)
+        return out
+
+    @torch.no_grad()
+    def denoise(self, lat, emb, shape, strength, steps, gen, fresh=1.0):
+        """LCM sampling, no guidance pass. lat=None starts from pure noise.
+        shape[0] pictures are made at once."""
+        ts = self._timesteps(999 if lat is None else strength * 1000, steps)
+        emb = emb.expand(shape[0], -1, -1)
+        noise = torch.randn(shape, generator=gen).to(self.device)
+        a = self.acp[ts[0]]
+        x = noise if lat is None else a.sqrt() * lat + (1 - a).sqrt() * noise
+        for i, t in enumerate(ts):
+            tt = torch.tensor([t], device=self.device)
+            eps = self.unet(x.half(), tt, encoder_hidden_states=emb).sample.float()
+            a = self.acp[t]
+            x0 = (x - (1 - a).sqrt() * eps) / a.sqrt()
+            if i + 1 < len(ts):
+                a2 = self.acp[ts[i + 1]]
+                new = torch.randn(shape, generator=gen).to(self.device)
+                # fresh=1 is plain LCM (new noise each step); lower keeps the model's own
+                # noise guess, which holds on to fine detail instead of smoothing it away
+                mix = fresh * new + math.sqrt(1 - fresh * fresh) * eps
+                x = a2.sqrt() * x0 + (1 - a2).sqrt() * mix
+            else:
+                x = x0
+        return x
+
+
+def full_prompt(prompt, style):
+    return ", ".join(s for s in ((prompt or "").strip(" ,"), (style or "").strip(" ,")) if s)
+
+
+def sketch(dreamer, prompt, style, n, seed, quality="fast"):
+    """n quick pictures of one prompt, to choose from. Returns n x 1 x H x W grey."""
+    w, h = SIZES.get(quality, SIZES["fast"])
+    emb = dreamer.embed(full_prompt(prompt, style))
+    with dreamer.lock:
+        lat = dreamer.denoise(None, emb, (n, 4, h // 8, w // 8), 1.0, 4, torch.Generator().manual_seed(seed))
+        g = dreamer.decode(lat)
+    # the model's dark pictures often use only the bottom of the range: stretch each to black..white
+    flat = g.flatten(1)
+    lo = flat.quantile(0.005, dim=1).view(-1, 1, 1, 1)
+    hi = flat.quantile(0.995, dim=1).view(-1, 1, 1, 1)
+    return ((g - lo) / (hi - lo + 1e-5)).clamp(0, 1)
+
+
+def save_grey(g, path):
+    Image.fromarray((g.clamp(0, 1).numpy() * 255).astype(np.uint8)).save(path)
+
+
+# ---------------------------------------------------------------- render
+
+def render(dreamer, p, out_dir, on_frame=None, should_stop=None):
+    with dreamer.lock:
+        return _render(dreamer, p, out_dir, on_frame, should_stop)
+
+
+def _render(dreamer, p, out_dir, on_frame, should_stop):
+    """p: settings from the page. p["chain"] is the list of chosen pictures, each
+    {"prompt", "image_path"}; the clip starts on the first and travels to each in turn."""
+    fps = FPS
+    w, h = SIZES.get(p.get("quality", "fast"), SIZES["fast"])
+    big = int(p.get("size") or 256) == 512                    # 512x272 fills Feverdream's expand screen
+    ow, oh = (OUT_W * 2, OUT_H * 2) if big else (OUT_W, OUT_H)
+    bpm = float(p.get("bpm") or 120)
+    bars = float(p.get("bars") or 4)
+    n = max(8, round(bars * 4 * 60.0 / bpm * fps))
+    loop = bool(p.get("loop", True))
+    fade = min(fps, n // 4) if loop else 0
+    total = n + fade
+
+    mutation = float(p.get("mutation", 0.5))     # 0..1 -> how much each frame is repainted
+    speed = float(p.get("speed", 0.5)) * 2       # 0..1 -> 0..2x the motion preset
+    detail = float(p.get("detail", 0.5))         # 0..1 -> bold simple shapes .. fine intricate ones
+    pull = float(p.get("pull", 0.6))             # 0..1 -> how firmly it lands on each chosen picture
+    react = float(p.get("react", 0.5))
+    zoom0, turn0, tx0, ty0, breathe = MOTIONS.get(p.get("motion", "tunnel"), MOTIONS["tunnel"])
+    sym = p.get("mirror", "off")
+    seed = int(p.get("seed") or int(time.time()) % 1000000)
+    base_strength = 0.30 + 0.40 * mutation
+    fresh = 1.0 - 0.8 * detail                   # see Dreamer.denoise
+    steps = 2
+    match = float(p.get("_match", TONE_MATCH))
+    px = w / 768.0                               # the motion presets are in 768-wide pixels
+
+    style = (p.get("style") or DEFAULT_STYLE).strip()
+    chain = [c for c in (p.get("chain") or []) if (c.get("prompt") or "").strip() or c.get("image_path")]
+    if not chain:
+        chain = [{"prompt": "giant eye, darkness"}]
+    shape = (1, 4, h // 8, w // 8)
+
+    def gen_for(i):
+        return torch.Generator().manual_seed(seed + i)
+
+    def flip(g):
+        return mirror(g, sym) if sym != "off" else g
+
+    embs, keys = [], []
+    for j, c in enumerate(chain):
+        emb = dreamer.embed(full_prompt(c.get("prompt"), style))
+        embs.append(emb)
+        if c.get("image_path"):
+            keys.append(flip(fit_image(c["image_path"], w, h)))
+        else:       # a prompt with no picture chosen: make one
+            keys.append(flip(dreamer.decode(dreamer.denoise(None, emb, shape, 1.0, 4, gen_for(700000 + j)))))
+    K = len(keys)
+    segs = K if loop else max(1, K - 1)
+
+    env = envelopes(total, fps, bpm, p.get("audio_path"), float(p.get("audio_offset") or 0))
+    frames = np.zeros((total, oh, ow), dtype=np.uint8)
+    # The spread of greys each frame is pulled part of the way back to the first picture's,
+    # so the loop cannot drift to grey, white or black however long it runs.
+    tones = keys[0].flatten().sort().values
+
+    def finish(g):
+        if match:
+            flat = g.flatten()
+            matched = torch.empty_like(flat)
+            matched[flat.argsort()] = tones
+            g = torch.lerp(g, matched.view_as(g), match)
+        return flip(g)
+
+    g = keys[0]
+    t0 = time.time()
+    for i in range(total):
+        if should_stop and should_stop():
+            raise Cancelled()
+        if i > 0:
+            bass, hit = float(env["bass"][i]), float(env["hit"][i])
+            pos = (i / n) * segs                 # where we are along the chain
+            a = int(pos) % K
+            b = (a + 1) % K if loop else min(a + 1, K - 1)
+            f = pos % 1.0
+            emb = embs[a] if a == b else torch.lerp(embs[a], embs[b], smooth((f - 0.15) / 0.6))
+
+            beat_phase = (i / fps) * bpm / 60.0
+            zoom = 1 + (zoom0 - 1) * speed + breathe * speed * math.sin(beat_phase * math.pi / 2)
+            push = react * bass * 0.05
+            zoom *= (1 - push) if zoom0 < 1 else (1 + push)
+            turn = turn0 * speed * (1 + react * bass)
+            feed = sharpen(warp(g, zoom, turn, tx0 * speed * px, ty0 * speed * px), 0.15)
+            feed = (feed + 0.03 * torch.randn(feed.shape, generator=gen_for(i + 500000))).clamp(0, 1)
+            if a != b and pull > 0:              # in the last part of each leg, lean toward the next picture
+                feed = torch.lerp(feed, keys[b], 0.45 * pull * smooth((f - 0.45) / 0.5))
+            strength = min(0.92, base_strength + react * hit * 0.22)
+            lat = dreamer.denoise(dreamer.encode(feed), emb, shape, strength, steps, gen_for(i), fresh)
+            g = finish(dreamer.decode(lat))
+
+        small = F.adaptive_avg_pool2d(g, (oh, ow))[0, 0]
+        frames[i] = (small * 255).round().clamp(0, 255).byte().numpy()
+        if on_frame:
+            on_frame(i + 1, total, frames[i], time.time() - t0)
+
+    if fade:  # dissolve the overrun into the opening frames so the clip loops
+        for i in range(fade):
+            m = i / fade
+            frames[i] = (frames[n + i] * (1 - m) + frames[i] * m).round().astype(np.uint8)
+        frames = frames[:n]
+
+    os.makedirs(out_dir, exist_ok=True)
+    frames.tofile(os.path.join(out_dir, "gray.bin"))
+    save_grey(g[0, 0], os.path.join(out_dir, "last.png"))
+    for j, key in enumerate(keys):               # kept so the chain can be loaded again later
+        save_grey(key[0, 0], os.path.join(out_dir, f"key_{j}.png"))
+    thumb = frames[n // 2]
+    Image.fromarray(((thumb / 255.0 > bayer_mask(oh, ow)) * 255).astype(np.uint8)).save(os.path.join(out_dir, "thumb.png"))
+
+    audio_file = None
+    if p.get("audio_path"):
+        audio_file = "audio.m4a"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(float(p.get("audio_offset") or 0)),
+                        "-i", p["audio_path"], "-t", f"{n / fps:.3f}", "-vn", "-c:a", "aac", "-b:a", "192k",
+                        os.path.join(out_dir, audio_file)], check=False)
+        if not os.path.exists(os.path.join(out_dir, audio_file)):
+            audio_file = None
+
+    settings = {key: p.get(key) for key in ("style", "motion", "mirror", "mutation", "speed", "detail", "pull",
+                                             "react", "bars", "loop", "quality", "size")}
+    settings.update(bpm=bpm, seed=seed, chain=[
+        {"prompt": c.get("prompt") or "", "src": f"clips/{os.path.basename(out_dir)}/key_{j}.png"}
+        for j, c in enumerate(chain)])
+    meta = {
+        "id": os.path.basename(out_dir), "made": time.strftime("%Y-%m-%d %H:%M"),
+        "w": ow, "h": oh, "fps": fps, "frames": int(n), "seconds": round(n / fps, 2),
+        "audio": audio_file, "audio_name": p.get("audio_name"), "render_seconds": round(time.time() - t0, 1),
+        "settings": settings,
+        "envelopes": {name: [round(float(v), 3) for v in curve[:n]] for name, curve in env.items()},
+    }
+    with open(os.path.join(out_dir, "meta.json"), "w") as fh:
+        json.dump(meta, fh)
+    return meta
+
+
+# ---------------------------------------------------------------- the look (grey -> two colours)
+
+def apply_tone(v, look):
+    """v: float array 0..1. The same sums as the page's tone()."""
+    if look.get("invert"):
+        v = 1 - v
+    v = np.power(np.clip(v, 0, 1), float(look.get("gamma", 1.0)))
+    v = (v - 0.5) * float(look.get("contrast", 1.0)) + 0.5 + float(look.get("bright", 0.0))
+    return np.clip(v, 0, 1)
+
+
+def write_mp4(frames, fps, path, look=None, audio=None):
+    """look: {"matrix": rows of 0..255 thresholds, "scale", "bright", "contrast", "gamma",
+    "invert", "ink": [r,g,b], "paper": [r,g,b]}. None = Bayer 4x4 in amber."""
+    look = look or {}
+    n, h, w = frames.shape
+    m = np.array(look.get("matrix") or ((BAYER4 + 0.5) / 16 * 255), dtype=np.float32)
+    s = max(1, int(look.get("scale", 1)))
+    m = np.kron(m, np.ones((s, s), dtype=np.float32))
+    thr = np.tile(m, (h // m.shape[0] + 1, w // m.shape[1] + 1))[:h, :w]
+    bits = apply_tone(frames / 255.0, look) * 255.0 > thr[None]
+    ink = np.array(look.get("ink") or (245, 128, 37), np.uint8)
+    paper = np.array(look.get("paper") or (12, 15, 21), np.uint8)
+    rgb = np.where(bits[..., None], ink, paper).astype(np.uint8)
+    cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
+           "-r", str(fps), "-i", "-"]
+    if audio:
+        cmd += ["-i", audio]
+    k = max(1, 1024 // w)
+    cmd += ["-vf", f"scale={w * k}:{h * k}:flags=neighbor", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "14"]
+    if audio:
+        cmd += ["-c:a", "copy", "-shortest"]
+    subprocess.run(cmd + [path], input=rgb.tobytes(), check=True)

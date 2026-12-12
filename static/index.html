@@ -1,0 +1,349 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Fever Dream — Dreamloop</title><style>
+:root{color-scheme:dark;--bg:#0c0f15;--panel:#131821;--line:#2b3440;--ink:#e6e9ec;--muted:#9aa9ba;--accent:#f58025;--gold:#ffd16c;--cyan:#32d2e1}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px ui-monospace,SFMono-Regular,Consolas,monospace}
+button,input,select,textarea{font:inherit}
+button{background:#171d27;color:var(--ink);border:1px solid #394351;border-radius:3px;padding:8px 10px;cursor:pointer}
+button:hover{border-color:var(--accent)}button[aria-pressed=true]{color:#11151c;background:var(--accent);border-color:var(--accent);font-weight:800}
+button:focus-visible,input:focus-visible,textarea:focus-visible,.drop:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}input[type=range]{width:100%;accent-color:var(--accent)}
+.shell{max-width:1500px;margin:auto;padding:20px 24px 28px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:15px}
+.brand{font-size:20px;letter-spacing:3px;font-weight:900;color:var(--accent)}.sub{font-size:10px;letter-spacing:2px;color:var(--muted);margin-top:5px}
+.status{font-size:11px;color:var(--cyan);text-align:right}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:12px}
+.box{border:1px solid var(--line);background:var(--panel);padding:12px}.left>.box{margin-top:12px}
+.scope{border:1px solid var(--accent);background:var(--bg);padding:7px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--accent);font-size:10px;letter-spacing:1.5px;font-weight:800;margin-bottom:8px}
+.head span:last-child{color:var(--muted);font-weight:400}
+.stage{position:relative;aspect-ratio:256/136;background:var(--bg);overflow:hidden}
+canvas{display:block;width:100%;image-rendering:pixelated;aspect-ratio:256/136;background:var(--bg)}
+.bar{height:5px;background:#282e38;margin-top:7px}.bar i{display:block;height:100%;width:0;background:var(--accent)}
+.toolbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:9px}.toolbar .push{margin-left:auto}
+.side{display:grid;gap:10px;align-content:start}
+.field{margin-top:12px}.field:first-of-type{margin-top:0}
+.field>label,.lab{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:5px}
+.field output{color:var(--gold)}
+textarea,input[type=text],input[type=number]{width:100%;background:#0f141c;color:var(--ink);border:1px solid #394351;border-radius:3px;padding:8px}
+textarea{min-height:58px;resize:vertical;line-height:1.5}
+select{width:100%;background:#0f141c;color:var(--ink);border:1px solid #394351;border-radius:3px;padding:8px;cursor:pointer}select:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.toggles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.toggles button{padding:7px 2px;font-size:11px}
+.sub2{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
+.group{display:flex}.group button{flex:1;border-radius:0;margin-left:-1px;padding:8px 2px;font-size:11px;white-space:nowrap}
+.group button:first-child{border-radius:3px 0 0 3px;margin-left:0}.group button:last-child{border-radius:0 3px 3px 0}
+.row{display:flex;gap:6px;align-items:center}.row>*{flex:1;min-width:0}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.cols .field{margin-top:0}
+.drop{border:1px dashed #394351;border-radius:3px;padding:9px;color:var(--muted);font-size:11px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.drop.over,.drop:hover{border-color:var(--accent);background:#171d27}.drop b{color:var(--gold);font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drop button{padding:2px 7px}
+.go{display:grid;grid-template-columns:1fr 2fr;gap:6px}.go #dream,#sketch{background:var(--accent);color:#11151c;border-color:var(--accent);font-weight:900;letter-spacing:2px}
+.grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.cands{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:8px}
+.pic{padding:0;overflow:hidden;background:#10151d;text-align:left;position:relative}
+.pic img{width:100%;aspect-ratio:256/136;display:block;image-rendering:pixelated;background:var(--bg)}
+.pic span{padding:5px 7px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px}
+.pic[aria-pressed=true] span{color:#10151d}
+.pic.added{border-color:var(--gold)}
+.chain{display:flex;gap:7px;overflow-x:auto;padding-bottom:4px;align-items:stretch}
+.link{flex:0 0 150px;border:1px solid #394351;border-radius:3px;background:#10151d;overflow:hidden}
+.link .n{position:absolute;top:3px;left:3px;background:#10151d;color:var(--gold);padding:1px 4px;font-size:9px}
+.link .w{position:relative}.link .p{padding:4px 6px;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+.link .b{display:flex}.link .b button{flex:1;border:0;border-top:1px solid #394351;border-radius:0;padding:3px 0;font-size:11px}
+.link .b button+button{border-left:1px solid #394351}
+.arrow{align-self:center;color:#52606e}
+.link{cursor:grab}.link.drag{opacity:.35}.link.before{box-shadow:-4px 0 0 var(--gold)}.link.after{box-shadow:4px 0 0 var(--gold)}
+.chain.over{outline:1px dashed var(--gold);outline-offset:3px}
+.cand{position:relative;cursor:grab}.cand .pic{width:100%;display:block}
+.z{position:absolute;top:3px;right:3px;padding:0 5px;font-size:12px;line-height:16px;background:#10151d;border-color:#394351}
+#view{position:fixed;inset:0;background:rgba(5,7,10,.94);display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:9;padding:20px}
+#view.on{display:flex}#view canvas{width:min(94vw,calc(78vh*256/136));aspect-ratio:256/136;border:1px solid var(--accent)}
+#view .info{margin:0;max-width:94vw;text-align:center}#view .toolbar{margin:0;justify-content:center}
+.info{font-size:11px;color:var(--muted);line-height:1.55;margin-top:9px;overflow-wrap:anywhere}
+.empty{color:var(--muted);font-size:11px;padding:8px 0}
+@media(max-width:950px){.layout{grid-template-columns:1fr}.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.shell{padding:12px}.cols{grid-template-columns:1fr}}
+</style></head><body><main class="shell">
+<header class="top"><div><div class="brand">FEVER DREAM <span style="color:#52606e">//</span> DREAMLOOP</div><div class="sub">SKETCH · PICK · CHAIN · DREAM // DREAMSHAPER 8 + LCM</div></div><div class="status" id="status" role="status" aria-live="polite">LOADING MODEL…</div></header>
+<div class="layout"><div class="left">
+<section class="scope"><div class="head"><span>▣ SCOPE // <span id="title">NO CLIP YET</span></span><span id="px"></span></div>
+<div class="stage"><canvas id="screen" width="256" height="136" aria-label="Clip preview"></canvas></div>
+<div class="bar" aria-hidden="true"><i id="prog"></i></div>
+<div class="toolbar">
+<button id="play" aria-pressed="true">PLAY</button>
+<button id="sound" aria-pressed="false">SOUND: OFF</button>
+<button id="useSettings" class="push" disabled title="Copy this clip's chain, settings and seed into the panels">USE SETTINGS</button>
+<button id="continue" disabled title="Put this clip's last frame at the start of the chain">CONTINUE FROM END</button>
+<button id="mp4" disabled title="Save an MP4 in the look shown">MP4</button>
+<button id="del" disabled>DELETE</button>
+</div><div class="info" id="clipInfo"></div></section>
+
+<section class="box"><div class="head"><span>CHAIN</span><span id="chainCount"></span></div><div class="chain" id="chain"></div></section>
+
+<section class="box"><div class="head"><span>LOOK</span><span>live: changes every picture, nothing is re-rendered</span></div>
+<div class="lab">DITHER PATTERN</div><div class="group" id="pattern" role="group" aria-label="Dither pattern"></div>
+<div class="cols" style="margin-top:12px">
+<div class="field"><div class="lab">PATTERN SIZE</div><div class="group" id="scale" role="group" aria-label="Pattern size"></div></div>
+<div class="field"><div class="lab">INK</div><div class="group" id="ink" role="group" aria-label="Ink colour"></div></div>
+<div class="field"><div class="lab">INVERT</div><div class="group" id="invert" role="group" aria-label="Invert"></div></div>
+<div class="field"><label for="bright">BRIGHTNESS <output id="brightV"></output></label><input id="bright" type="range" min="-50" max="50"></div>
+<div class="field"><label for="contrast">CONTRAST <output id="contrastV"></output></label><input id="contrast" type="range" min="50" max="400"></div>
+<div class="field"><label for="gamma">GAMMA <output id="gammaV"></output></label><input id="gamma" type="range" min="30" max="300"></div>
+</div>
+<div class="field"><div class="lab">CUSTOM PATTERN (a small grey PNG tile: darker dots come on first)</div><div class="drop" id="tileDrop" tabindex="0" role="button" aria-label="Choose a custom pattern tile"><b id="tileName">none</b></div><input type="file" id="tilePick" accept="image/*" hidden></div>
+</section>
+
+<section class="box"><div class="head"><span>CLIPS</span><span id="count"></span></div><div class="grid" id="clips"></div></section>
+</div>
+<aside class="side">
+<section class="box"><div class="head"><span>01 // SKETCH</span><span>tags, comma separated</span></div>
+<textarea id="prompt" aria-label="Prompt tags" spellcheck="false" placeholder="giant eye, eyelid, veins"></textarea>
+<div class="field"><label for="stylePreset">STYLE</label><select id="stylePreset"></select></div>
+<div class="field"><label for="style">STYLE TAGS</label><input type="text" id="style" spellcheck="false"></div>
+<div class="go" style="margin-top:8px;grid-template-columns:1fr 1fr"><button id="surprise" title="Make up a prompt from the settings below and sketch six pictures of it">SURPRISE 6</button><button id="sketch" title="Sketch six pictures of the tags in the box">SKETCH 6</button></div>
+<div class="cands" id="cands"></div>
+<div class="sub2"><div class="head"><span>SURPRISE SETTINGS</span></div>
+<div class="field"><label for="rlen">PROMPT LENGTH <output id="rlenV"></output></label><input id="rlen" type="range" min="1" max="10"></div>
+<div class="field"><div class="lab">DRAW FROM</div><div class="toggles" id="themes" role="group" aria-label="Themes the random prompt draws from"></div></div>
+<div class="field"><label for="always">ALWAYS ADD (tags put in every surprise prompt)</label><input type="text" id="always" spellcheck="false" placeholder="tentacles, glowing"></div>
+</div>
+<div class="field"><div class="lab">OR YOUR OWN PICTURE</div><div class="drop" id="imgDrop" tabindex="0" role="button" aria-label="Add your own picture to the chain"><b>drop or choose an image</b></div><input type="file" id="imgPick" accept="image/*" hidden></div>
+</section>
+<section class="box"><div class="head"><span>02 // MOTION</span></div>
+<div class="group" id="motion" role="group" aria-label="Motion"></div>
+<div class="field"><div class="lab">MIRROR</div><div class="group" id="mirror" role="group" aria-label="Mirror"></div></div>
+<div class="field"><label for="speed">SPEED <output id="speedV"></output></label><input id="speed" type="range" min="0" max="100"></div>
+<div class="field"><label for="mutation">MUTATION <output id="mutationV"></output></label><input id="mutation" type="range" min="0" max="100"></div>
+<div class="field"><label for="detail">DETAIL <output id="detailV"></output></label><input id="detail" type="range" min="0" max="100"></div>
+<div class="field"><label for="pull">PULL TO PICTURES <output id="pullV"></output></label><input id="pull" type="range" min="0" max="100"></div>
+</section>
+<section class="box"><div class="head"><span>03 // MUSIC</span></div>
+<div class="drop" id="audDrop" tabindex="0" role="button" aria-label="Choose a track"><b id="audName">no track — pulses on the beat</b><button id="audClear" hidden aria-label="Remove track">×</button></div><input type="file" id="audPick" accept="audio/*" hidden>
+<div class="row" style="margin-top:10px"><div><div class="lab"><label for="bpm">TEMPO (BPM)</label></div><input type="number" id="bpm" min="40" max="240"></div><div><div class="lab"><label for="seed">SEED (blank = new)</label></div><input type="number" id="seed" min="0"></div></div>
+<div class="field"><label for="react">REACT <output id="reactV"></output></label><input id="react" type="range" min="0" max="100"></div>
+</section>
+<section class="box"><div class="head"><span>04 // RENDER</span></div>
+<div class="lab">LENGTH (BARS)</div><div class="group" id="bars" role="group" aria-label="Length in bars"></div>
+<div class="row" style="margin-top:10px"><div><div class="lab">SIZE</div><div class="group" id="size" role="group" aria-label="Picture size"></div></div><div><div class="lab">LOOP</div><div class="group" id="loop" role="group" aria-label="Loop"></div></div><div><div class="lab">QUALITY</div><div class="group" id="quality" role="group" aria-label="Quality"></div></div></div>
+<div class="go" style="margin-top:12px"><button id="test" title="Render one bar to check the motion">TEST 1 BAR</button><button id="dream">DREAM</button></div>
+<div class="info" id="jobInfo"></div>
+</section>
+</aside></div></main>
+<div id="view" role="dialog" aria-modal="true" aria-label="Full picture"><canvas id="viewCanvas" width="256" height="136"></canvas><div class="info" id="viewInfo"></div>
+<div class="toolbar"><button id="viewPrev" aria-label="Previous picture">◀</button><button id="viewNext" aria-label="Next picture">▶</button><button id="viewLook" aria-pressed="true" title="Show it dithered, or as the grey picture the model made">LOOK</button><button id="viewAdd">ADD TO CHAIN</button><button id="viewClose">CLOSE</button></div></div>
+<audio id="audio" loop></audio>
+<script>
+const $=id=>document.getElementById(id);
+const INKS={amber:[245,128,37],gold:[255,209,108],white:[230,233,236],green:[93,255,138],red:[255,70,60]},PAPER=[12,15,21];
+const POOLS={creatures:["giant eye","tentacles","octopus monster","spider","moth swarm","serpent","crows","bat wings","many-armed idol","skeleton","demon","jellyfish","leviathan","centipede","owl","wolf","goat skull","angel statue","puppet","clown"],
+  body:["screaming mouth","sharp teeth","hands reaching","ribcage","skull","veins","third eye","melting face","spine","anatomical heart","many eyes","long fingers","tongue","hollow eyes","mask"],
+  places:["gothic cathedral","endless corridor","spiral staircase","hall of mirrors","drowned city","dark forest","catacombs","lighthouse","abandoned carnival","cave","labyrinth","clock tower","swamp","graveyard","portal","abyss","well"],
+  objects:["clockwork gears","candles","organ pipes","chains","keys","hourglass","mirrors","cocoon","spider web","throne","bell","lantern","doors","cables","antlers","crown","rose window"],
+  nature:["roots","mushrooms","spores","fog","smoke","black sun","laughing moon","lightning","whirlpool","waves","thorns","rain","stars","eclipse","fire"],
+  patterns:["spiral","fractal","kaleidoscope","concentric rings","moire","tessellation","mandala","vortex","checkerboard","honeycomb","ripples","radial symmetry"]};
+const MOODS=["glowing","melting","floating","writhing","infinite","towering","swarming","cracked","dripping","ancient","colossal","twisted","hollow","burning","drowned"];
+const STYLES={"biomech":"monochrome, greyscale, biomechanical, alien, bones and pipes, airbrush, glossy, dark, intricate, detailed, masterpiece, best quality",
+  "cartoon":"monochrome, greyscale, creepy 1930s cartoon, rubber hose animation, bold outlines, black background, high contrast, masterpiece, best quality",
+  "dark horror":"monochrome, greyscale, dark, horror, surreal, chiaroscuro, dramatic lighting, black background, intricate, detailed, masterpiece, best quality",
+  "deep sea":"monochrome, greyscale, x-ray, translucent, bioluminescent glow, deep sea, black background, detailed, masterpiece, best quality",
+  "engraving":"monochrome, greyscale, engraving, etching, cross-hatching, fine lines, dark, intricate, detailed, masterpiece, best quality",
+  "film noir":"monochrome, greyscale, film noir, hard shadows, film grain, 1940s photograph, dramatic lighting, dark, masterpiece, best quality",
+  "ink wash":"monochrome, greyscale, ink wash, wet ink, splatter, bleeding ink, dark, moody, masterpiece, best quality",
+  "pixel":"monochrome, greyscale, pixel art, retro game, dithering, black background, high contrast, masterpiece, best quality",
+  "psychedelic":"monochrome, greyscale, psychedelic, op art, fractal, kaleidoscope, hypnotic patterns, high contrast, intricate, masterpiece, best quality",
+  "woodcut":"monochrome, greyscale, woodcut, linocut, bold black shapes, expressionist, stark, high contrast, masterpiece, best quality"};
+const DEFAULT_STYLE=STYLES["dark horror"];
+const GROUPS={motion:["tunnel","retreat","spiral","drift","breathe","still"],mirror:["off","mirror","quad"],bars:[2,4,8,16],size:[256,512],loop:["on","off"],quality:["fast","fine"],ink:Object.keys(INKS),
+  pattern:["bayer2","bayer4","bayer8","dots","lines","diag","cross","noise","hard","custom"],scale:[1,2,3],invert:["off","on"]};
+const LABELS={bayer2:"BAYER 2",bayer4:"BAYER 4",bayer8:"BAYER 8",scale:v=>v+"×"};
+const SLIDERS=["speed","mutation","detail","pull","react"],LOOKS=["bright","contrast","gamma"];
+let S=Object.assign({prompt:"giant eye, eyelid, veins",style:DEFAULT_STYLE,chain:[],cands:[],motion:"tunnel",mirror:"off",bars:4,size:256,loop:"on",quality:"fast",ink:"amber",
+  pattern:"bayer4",scale:1,invert:"off",bright:0,contrast:100,gamma:100,speed:50,mutation:50,detail:50,pull:60,react:50,bpm:120,seed:"",stylePreset:"dark horror",rlen:4,themes:Object.keys(POOLS),always:""},JSON.parse(localStorage.getItem("dreamloop3")||"{}"));
+let tile=JSON.parse(localStorage.getItem("dreamloopTile")||"null");     // {w,h,data,name}: the custom pattern
+let audio=null,clip=null,playing=true,soundOn=false,t0=performance.now(),rendering=false,lastN=-1,liveFrame=null;
+const save=()=>localStorage.setItem("dreamloop3",JSON.stringify(S));
+const say=t=>$("status").textContent=t;
+
+// ---- the look: grey -> two colours -------------------------------------------------------
+function ranked(w,h,fn){const v=[];for(let y=0;y<h;y++)for(let x=0;x<w;x++)v.push([fn(x,y),y*w+x]);v.sort((a,b)=>a[0]-b[0]);const d=new Float32Array(w*h);v.forEach((e,r)=>d[e[1]]=(r+.5)/(w*h)*255);return{w,h,data:d}}
+function bayer(n){let m=[[0]];for(let s=1;s<n;s*=2){const o=[];for(let y=0;y<s*2;y++){o.push([]);for(let x=0;x<s*2;x++)o[y].push(4*m[y%s][x%s]+[[0,2],[3,1]][y/s|0][x/s|0])}m=o}return ranked(n,n,(x,y)=>m[y][x])}
+const B4=bayer(4),tie=(x,y)=>B4.data[(y&3)*4+(x&3)]/25500;
+let seedR=7;const rnd=()=>(seedR=(seedR*1103515245+12345)&0x7fffffff)/0x7fffffff;
+const PATTERNS={bayer2:bayer(2),bayer4:B4,bayer8:bayer(8),
+  dots:ranked(8,8,(x,y)=>-(Math.cos((x+.5)*Math.PI/4)+Math.cos((y+.5)*Math.PI/4))+tie(x,y)),
+  lines:ranked(4,6,(x,y)=>Math.abs(y-2.5)+tie(x,y)),
+  diag:ranked(6,6,(x,y)=>Math.abs(((x+y)%6)-2.5)+tie(x,y)),
+  cross:ranked(8,8,(x,y)=>Math.min(Math.abs(((x+y)%8)-3.5),Math.abs((((x-y)%8+8)%8)-3.5))+tie(x,y)),
+  noise:ranked(64,64,()=>rnd()),hard:{w:1,h:1,data:new Float32Array([127.5])}};
+const matrix=()=>S.pattern==="custom"?(tile||B4):PATTERNS[S.pattern];
+function lut(){const t=new Float32Array(256),g=S.gamma/100,c=S.contrast/100,b=S.bright/100;for(let i=0;i<256;i++){let v=i/255;if(S.invert==="on")v=1-v;v=Math.pow(v,g);v=(v-.5)*c+.5+b;t[i]=Math.max(0,Math.min(1,v))*255}return t}
+function paint(cv,gray,w,h){if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}const c=cv.getContext("2d"),im=c.createImageData(w,h),d=im.data,M=matrix(),T=lut(),ink=INKS[S.ink],s=S.scale;
+  for(let y=0,i=0;y<h;y++){const row=((y/s|0)%M.h)*M.w;for(let x=0;x<w;x++,i++){const p=T[gray[i]]>M.data[row+((x/s|0)%M.w)]?ink:PAPER,o=i*4;d[o]=p[0];d[o+1]=p[1];d[o+2]=p[2];d[o+3]=255}}c.putImageData(im,0,0)}
+function lookJSON(){const M=matrix(),rows=[];for(let y=0;y<M.h;y++)rows.push(Array.from(M.data.subarray(y*M.w,(y+1)*M.w),v=>Math.round(v*100)/100));
+  return{pattern:S.pattern,matrix:rows,scale:S.scale,bright:S.bright/100,contrast:S.contrast/100,gamma:S.gamma/100,invert:S.invert==="on",ink:INKS[S.ink],paper:PAPER}}
+
+// ---- small grey pictures of the chain and the sketches -----------------------------------
+const greys=new Map();       // src -> Uint8Array(256*136) | "loading" | "missing"
+function grey(src){if(greys.has(src))return greys.get(src);greys.set(src,"loading");const im=new Image();
+  im.onload=()=>{const c=document.createElement("canvas");c.width=256;c.height=136;const g=c.getContext("2d",{willReadFrequently:true}),k=Math.max(256/im.width,136/im.height),w=im.width*k,h=im.height*k;
+    g.drawImage(im,(256-w)/2,(136-h)/2,w,h);const d=g.getImageData(0,0,256,136).data,o=new Uint8Array(256*136);for(let i=0;i<o.length;i++)o[i]=(d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8;greys.set(src,o);repaintSmall()};
+  im.onerror=()=>{greys.set(src,"missing");S.chain=S.chain.filter(c=>c.src!==src);S.cands=S.cands.filter(c=>c.src!==src);save();drawChain();drawCands()};
+  im.src="/"+src;return"loading"}
+function repaintSmall(){document.querySelectorAll("canvas[data-src]").forEach(cv=>{const g=grey(cv.dataset.src);if(g instanceof Uint8Array)paint(cv,g,256,136)})}
+function repaintAll(){repaintSmall();paintView();if(rendering&&liveFrame)paint($("screen"),liveFrame.g,liveFrame.w,liveFrame.h);else if(clip&&!playing)showFrame(performance.now())}
+function smallCanvas(src){const cv=document.createElement("canvas");cv.width=256;cv.height=136;cv.dataset.src=src;return cv}
+
+function addToChain(c,at){S.chain.splice(at==null?S.chain.length:at,0,{prompt:c.prompt,src:c.src});save();drawChain();drawCands();say("ADDED TO THE CHAIN · "+S.chain.length+" PICTURES")}
+function zoomButton(fn,what){const z=document.createElement("button");z.className="z";z.textContent="⛶";z.title="See it full size";z.setAttribute("aria-label","See full size: "+what);z.onclick=e=>{e.stopPropagation();fn()};return z}
+function drawCands(){const el=$("cands");el.innerHTML="";S.cands.forEach((c,i)=>{const w=document.createElement("div");w.className="cand";w.draggable=true;
+  w.ondragstart=e=>{drag={kind:"cand",c};e.dataTransfer.effectAllowed="copy";e.dataTransfer.setData("text/plain",c.src)};w.ondragend=dragDone;
+  const b=document.createElement("button");b.className="pic"+(S.chain.some(x=>x.src===c.src)?" added":"");b.title="Click to add to the chain, or drag it to a place in the chain: "+c.prompt;b.setAttribute("aria-label","Add to the chain: "+c.prompt);
+  b.appendChild(smallCanvas(c.src));b.onclick=()=>addToChain(c);w.appendChild(b);w.appendChild(zoomButton(()=>openView(S.cands,i,true),c.prompt));el.appendChild(w)});repaintSmall()}
+function drawChain(){const el=$("chain");el.innerHTML="";$("chainCount").textContent=S.chain.length?S.chain.length+" PICTURES · the clip travels through them in order":"";
+  if(!S.chain.length){el.innerHTML='<div class="empty">Empty. Sketch a prompt, then click the pictures you want, in order.</div>';return}
+  S.chain.forEach((c,i)=>{if(i){const a=document.createElement("span");a.className="arrow";a.textContent="→";el.appendChild(a)}
+    const d=document.createElement("div");d.className="link";d.draggable=true;d.tabIndex=0;d.dataset.i=i;
+    d.setAttribute("aria-label",`Picture ${i+1} of ${S.chain.length}: ${c.prompt||"no tags"}. Drag to move, or Shift and an arrow key. Enter shows it full size. Delete removes it.`);
+    d.ondragstart=e=>{drag={kind:"link",i};d.classList.add("drag");e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",c.src)};d.ondragend=dragDone;
+    d.onkeydown=e=>{if(e.target!==d)return;const to=e.key==="ArrowLeft"?i-1:e.key==="ArrowRight"?i+1:-1;
+      if(e.shiftKey&&to>=0&&to<S.chain.length){e.preventDefault();moveLink(i,to>i?to+1:to);const n=$("chain").querySelector(`.link[data-i="${to}"]`);if(n)n.focus()}
+      else if(e.key==="Enter"){e.preventDefault();openView(S.chain,i,false)}
+      else if(e.key==="Delete"||e.key==="Backspace"){e.preventDefault();S.chain.splice(i,1);save();drawChain();drawCands()}};
+    const w=document.createElement("div");w.className="w";const cv=smallCanvas(c.src);cv.style.cursor="zoom-in";cv.title="Click to see it full size";cv.onclick=()=>openView(S.chain,i,false);w.appendChild(cv);
+    const n=document.createElement("span");n.className="n";n.textContent=String(i+1).padStart(2,"0");w.appendChild(n);d.appendChild(w);
+    const p=document.createElement("div");p.className="p";p.textContent=c.prompt||"(no tags)";p.title=c.prompt;d.appendChild(p);
+    const bx=document.createElement("div");bx.className="b";const x=document.createElement("button");x.textContent="× REMOVE";x.setAttribute("aria-label","Remove picture "+(i+1));x.onclick=()=>{S.chain.splice(i,1);save();drawChain();drawCands()};bx.appendChild(x);
+    d.appendChild(bx);el.appendChild(d)});repaintSmall()}
+
+// ---- dragging pictures into and along the chain ---------------------------------------------
+let drag=null;
+function moveLink(from,before){const it=S.chain.splice(from,1)[0];S.chain.splice(before>from?before-1:before,0,it);save();drawChain();drawCands()}
+function dropAt(e){const links=[...$("chain").querySelectorAll(".link")];for(let i=0;i<links.length;i++){const r=links[i].getBoundingClientRect();if(e.clientX<r.left+r.width/2)return i}return links.length}
+function clearMarks(){$("chain").classList.remove("over");$("chain").querySelectorAll(".before,.after").forEach(n=>n.classList.remove("before","after"))}
+function dragDone(){drag=null;clearMarks();$("chain").querySelectorAll(".drag").forEach(n=>n.classList.remove("drag"))}
+$("chain").ondragover=e=>{if(!drag)return;e.preventDefault();e.dataTransfer.dropEffect=drag.kind==="link"?"move":"copy";clearMarks();const links=[...$("chain").querySelectorAll(".link")],at=dropAt(e);
+  if(!links.length)$("chain").classList.add("over");else if(at<links.length)links[at].classList.add("before");else links[links.length-1].classList.add("after")};
+$("chain").ondragleave=e=>{if(!$("chain").contains(e.relatedTarget))clearMarks()};
+$("chain").ondrop=e=>{if(!drag)return;e.preventDefault();const at=dropAt(e),d=drag;dragDone();if(d.kind==="link"){moveLink(d.i,at);say("MOVED TO PLACE "+((at>d.i?at-1:at)+1))}else addToChain(d.c,at)};
+
+// ---- the full-size view --------------------------------------------------------------------
+let view=null;        // {list, i, canAdd, look, pic:{g,w,h}}
+function openView(list,i,canAdd){view={list,i,canAdd,look:view?view.look:true,pic:null,back:document.activeElement};$("view").classList.add("on");$("viewAdd").hidden=!canAdd;loadView();$("viewClose").focus()}
+function closeView(){if(!view)return;const b=view.back;view=null;$("view").classList.remove("on");if(b&&b.isConnected)b.focus()}
+function loadView(){const v=view,c=v.list[v.i],im=new Image();v.pic=null;$("viewInfo").textContent="loading…";
+  im.onload=()=>{if(view!==v||v.list[v.i]!==c)return;const k=Math.min(1,1024/im.width),w=Math.round(im.width*k),hh=Math.round(im.height*k),cv=document.createElement("canvas");cv.width=w;cv.height=hh;
+    const g=cv.getContext("2d",{willReadFrequently:true});g.drawImage(im,0,0,w,hh);const d=g.getImageData(0,0,w,hh).data,o=new Uint8Array(w*hh);for(let j=0;j<o.length;j++)o[j]=(d[j*4]*77+d[j*4+1]*150+d[j*4+2]*29)>>8;
+    v.pic={g:o,w,h:hh};$("viewInfo").textContent=`${v.i+1} / ${v.list.length} · ${c.prompt||"(no tags)"} · ${im.width}×${im.height}`;paintView()};
+  im.onerror=()=>{$("viewInfo").textContent="that picture is no longer on disk"};im.src="/"+c.src}
+function paintView(){if(!view||!view.pic)return;const cv=$("viewCanvas"),{g,w,h}=view.pic;cv.style.aspectRatio=w+"/"+h;$("viewLook").setAttribute("aria-pressed",view.look);
+  if(view.look){paint(cv,g,w,h);return}
+  cv.width=w;cv.height=h;const c=cv.getContext("2d"),im=c.createImageData(w,h);for(let j=0;j<g.length;j++){im.data[j*4]=im.data[j*4+1]=im.data[j*4+2]=g[j];im.data[j*4+3]=255}c.putImageData(im,0,0)}
+function stepView(n){if(!view)return;view.i=(view.i+n+view.list.length)%view.list.length;loadView()}
+$("viewPrev").onclick=()=>stepView(-1);$("viewNext").onclick=()=>stepView(1);$("viewClose").onclick=closeView;
+$("viewLook").onclick=()=>{view.look=!view.look;paintView()};
+$("viewAdd").onclick=()=>{if(view&&view.canAdd)addToChain(view.list[view.i])};
+$("view").onclick=e=>{if(e.target===$("view"))closeView()};
+document.addEventListener("keydown",e=>{if(!view)return;if(e.key==="Escape"){e.preventDefault();closeView()}else if(e.key==="ArrowLeft"){e.preventDefault();stepView(-1)}else if(e.key==="ArrowRight"){e.preventDefault();stepView(1)}});
+
+// ---- controls ----------------------------------------------------------------------------
+function buildGroups(){for(const [name,opts] of Object.entries(GROUPS)){const el=$(name);el.innerHTML="";for(const o of opts){const b=document.createElement("button");const L=LABELS[name]||LABELS[o];b.textContent=typeof L==="function"?L(o):(L||String(o).toUpperCase());b.setAttribute("aria-pressed",String(S[name])==String(o));
+  if(name==="pattern"&&o==="custom"&&!tile)b.disabled=true;
+  b.onclick=()=>{S[name]=o;save();buildGroups();if(["ink","pattern","scale","invert"].includes(name))repaintAll()};el.appendChild(b)}}}
+function fmt(k){return k==="bright"?(S.bright>0?"+":"")+S.bright:LOOKS.includes(k)?(S[k]/100).toFixed(2):S[k]+"%"}
+function syncInputs(){$("prompt").value=S.prompt;$("style").value=S.style;$("bpm").value=S.bpm;$("seed").value=S.seed;for(const s of SLIDERS.concat(LOOKS)){$(s).value=S[s];$(s+"V").textContent=fmt(s)}$("tileName").textContent=tile?`${tile.name} · ${tile.w}×${tile.h}`:"none";
+  S.stylePreset=Object.keys(STYLES).find(k=>STYLES[k]===S.style.trim())||"custom";$("stylePreset").value=S.stylePreset;$("always").value=S.always;$("rlen").value=S.rlen;$("rlenV").textContent=S.rlen+(S.rlen===1?" TAG":" TAGS");drawThemes();buildGroups()}
+for(const k of Object.keys(STYLES).concat("custom")){const o=document.createElement("option");o.value=k;o.textContent=k==="custom"?"CUSTOM (your own tags)":k.toUpperCase();$("stylePreset").appendChild(o)}
+$("stylePreset").onchange=e=>{if(STYLES[e.target.value])S.style=STYLES[e.target.value];save();syncInputs()};
+$("rlen").oninput=e=>{S.rlen=+e.target.value;$("rlenV").textContent=S.rlen+(S.rlen===1?" TAG":" TAGS");save()};
+$("always").oninput=e=>{S.always=e.target.value;save()};
+function drawThemes(){const el=$("themes");el.innerHTML="";for(const k of Object.keys(POOLS)){const b=document.createElement("button");b.textContent=k.toUpperCase();b.setAttribute("aria-pressed",S.themes.includes(k));
+  b.onclick=()=>{S.themes=S.themes.includes(k)?S.themes.filter(x=>x!==k):S.themes.concat(k);save();drawThemes()};el.appendChild(b)}}
+// A made-up prompt: one subject first (the model weighs early tags most), then the tags that are
+// always added, then more from the chosen themes with a mood word now and then.
+function randomPrompt(){const pick=a=>a[Math.floor(Math.random()*a.length)],on=S.themes.filter(k=>POOLS[k]),themes=on.length?on:Object.keys(POOLS);
+  const subj=themes.filter(k=>k!=="patterns"&&k!=="nature"),tags=[pick(POOLS[pick(subj.length?subj:themes)])];
+  const always=S.always.split(",").map(s=>s.trim()).filter(Boolean),all=themes.flatMap(k=>POOLS[k]);let guard=0;
+  while(tags.length<S.rlen&&guard++<200){const t=Math.random()<.3?pick(MOODS):pick(all);if(!tags.includes(t)&&!always.includes(t))tags.push(t)}
+  return[tags[0],...always,...tags.slice(1)].join(", ")}
+for(const s of SLIDERS.concat(LOOKS)){$(s).oninput=e=>{S[s]=+e.target.value;$(s+"V").textContent=fmt(s);save();if(LOOKS.includes(s))repaintAll()};
+  if(LOOKS.includes(s))$(s).ondblclick=()=>{S[s]=s==="bright"?0:100;save();syncInputs();repaintAll()}}
+for(const f of ["prompt","bpm","seed"])$(f).oninput=e=>{S[f]=e.target.value;save()};
+$("style").oninput=e=>{S.style=e.target.value;S.stylePreset=Object.keys(STYLES).find(k=>STYLES[k]===S.style.trim())||"custom";$("stylePreset").value=S.stylePreset;save()};
+
+async function doSketch(){if(rendering){say("BUSY RENDERING");return}$("sketch").disabled=true;say("SKETCHING…");
+  try{const r=await fetch("/api/sketch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:S.prompt,style:S.style,n:6,quality:S.quality})});const j=await r.json();
+    if(!r.ok)say(String(j.detail||"sketch failed").toUpperCase());else{S.cands=j.sketches;save();drawCands();say(`6 SKETCHES IN ${j.seconds} S · CLICK TO ADD TO THE CHAIN`)}}
+  catch(e){say("SERVER NOT ANSWERING")}$("sketch").disabled=false}
+$("sketch").onclick=doSketch;
+$("prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();doSketch()}};
+$("surprise").onclick=()=>{S.prompt=randomPrompt();$("prompt").value=S.prompt;save();doSketch()};
+
+async function upload(file){const fd=new FormData();fd.append("file",file);const r=await fetch("/api/upload",{method:"POST",body:fd});if(!r.ok)throw new Error((await r.json()).detail||"upload failed");return r.json()}
+function wireDrop(drop,pick,kind,take){drop.onclick=e=>{if(e.target.tagName!=="BUTTON")pick.click()};drop.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();pick.click()}};
+  const got=f=>{if(!f)return;if(!f.type.startsWith(kind)){say("THAT IS NOT "+(kind==="image"?"AN IMAGE":"AN AUDIO FILE"));return}take(f)};
+  pick.onchange=()=>{got(pick.files[0]);pick.value=""};drop.ondragover=e=>{e.preventDefault();drop.classList.add("over")};drop.ondragleave=()=>drop.classList.remove("over");
+  drop.ondrop=e=>{e.preventDefault();drop.classList.remove("over");got(e.dataTransfer.files[0])}}
+wireDrop($("imgDrop"),$("imgPick"),"image",async f=>{say("UPLOADING…");try{const v=await upload(f);S.chain.push({prompt:S.prompt,src:v.src});save();drawChain();say("YOUR PICTURE IS IN THE CHAIN · IT USES THE TAGS IN THE BOX")}catch(e){say(String(e.message).toUpperCase())}});
+function setAudio(v){audio=v;$("audName").textContent=v?`${v.name}${v.bpm?" · "+v.bpm+" BPM":""}`:"no track — pulses on the beat";$("audClear").hidden=!v;if(v&&v.bpm){S.bpm=v.bpm;$("bpm").value=v.bpm;save()}}
+wireDrop($("audDrop"),$("audPick"),"audio",async f=>{say("UPLOADING…");try{setAudio(await upload(f));say("READY")}catch(e){say(String(e.message).toUpperCase())}});
+$("audClear").onclick=e=>{e.stopPropagation();setAudio(null)};
+wireDrop($("tileDrop"),$("tilePick"),"image",f=>{const im=new Image();im.onload=()=>{if(im.width>128||im.height>128){say("THE TILE MUST BE 128 BY 128 OR SMALLER");return}
+  const c=document.createElement("canvas");c.width=im.width;c.height=im.height;const g=c.getContext("2d");g.drawImage(im,0,0);const d=g.getImageData(0,0,im.width,im.height).data,vals=[];
+  for(let i=0;i<im.width*im.height;i++)vals.push((d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8);
+  // spread the tile's greys evenly from first-on to last-on, keeping its order
+  const r=ranked(im.width,im.height,(x,y)=>vals[y*im.width+x]+tie(x,y));tile={w:r.w,h:r.h,data:r.data,name:f.name};localStorage.setItem("dreamloopTile",JSON.stringify({w:r.w,h:r.h,data:Array.from(r.data),name:f.name}));
+  S.pattern="custom";save();syncInputs();repaintAll();say("CUSTOM PATTERN LOADED");URL.revokeObjectURL(im.src)};im.src=URL.createObjectURL(f)});
+if(tile)tile.data=new Float32Array(tile.data);
+
+// ---- rendering ---------------------------------------------------------------------------
+function params(test){return{chain:S.chain.map(c=>({prompt:c.prompt,src:c.src})),style:S.style,motion:S.motion,mirror:S.mirror,speed:S.speed/100,mutation:S.mutation/100,detail:S.detail/100,pull:S.pull/100,react:S.react/100,bpm:+S.bpm||120,seed:S.seed===""?null:+S.seed,bars:test?1:S.bars,loop:test?false:S.loop==="on",quality:S.quality,size:S.size,audio:audio&&audio.id,audio_name:audio&&audio.name,test}}
+async function start(test){if(rendering){await fetch("/api/cancel",{method:"POST"});return}
+  if(!S.chain.length){say("THE CHAIN IS EMPTY: SKETCH, THEN CLICK A PICTURE");return}
+  const r=await fetch("/api/render",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(params(test))});
+  if(!r.ok){say(((await r.json()).detail||"could not start").toUpperCase());return}
+  stopSound();rendering=true;lastN=-1;liveFrame=null;setBusy(true);poll()}
+$("dream").onclick=()=>start(false);$("test").onclick=()=>start(true);
+function setBusy(b){$("dream").textContent=b?"STOP":"DREAM";$("test").disabled=b}
+function label(w,h){$("px").textContent=`${w}×${h} VIRTUAL PX · 12 FPS`}
+
+async function poll(){let st;try{st=await (await fetch("/api/state")).json()}catch(e){say("SERVER NOT ANSWERING");setTimeout(poll,2000);return}
+  const j=st.job;
+  if(st.model==="loading"){say("LOADING MODEL…");$("dream").disabled=$("test").disabled=$("sketch").disabled=true;setTimeout(poll,1000);return}
+  if(st.model==="error"){say("MODEL FAILED TO LOAD");$("jobInfo").textContent=st.model_error;return}
+  $("dream").disabled=false;if(!rendering){$("test").disabled=false;$("sketch").disabled=false}
+  if(j.state==="running"){rendering=true;setBusy(true);
+    say(`DREAMING · FRAME ${j.done} / ${j.total||"…"}${j.eta!=null?" · "+Math.ceil(j.eta)+" S LEFT":""}`);
+    $("prog").style.width=(j.total?j.done/j.total*100:0)+"%";
+    if(st.frame_n!==lastN&&st.frame_n>0){lastN=st.frame_n;const b=new Uint8Array(await (await fetch("/api/frame?"+lastN)).arrayBuffer());if(j.w&&b.length===j.w*j.h){liveFrame={g:b,w:j.w,h:j.h};label(j.w,j.h);paint($("screen"),b,j.w,j.h);$("title").textContent="RENDERING"}}
+    setTimeout(poll,120);return}
+  if(rendering){rendering=false;setBusy(false);$("prog").style.width="0";
+    if(j.state==="done"){say("DONE");await loadClips(j.clip)}
+    else if(j.state==="error"){say("RENDER FAILED");$("jobInfo").textContent=j.error}
+    else{say("STOPPED");if(clip)t0=performance.now()}}
+  else if(!clip)say("READY")}
+
+const prompts=m=>(m.settings.chain?m.settings.chain.map(c=>c.prompt):m.settings.visions||[]).filter(x=>x&&x.trim());
+async function loadClips(select){const list=await (await fetch("/api/clips")).json();const el=$("clips");el.innerHTML="";$("count").textContent=list.length?list.length+" SAVED":"";
+  if(!list.length){el.innerHTML='<div class="empty" style="grid-column:1/-1">Nothing rendered yet.</div>'}
+  for(const m of list){const b=document.createElement("button");b.className="pic";b.dataset.id=m.id;b.setAttribute("aria-pressed",!!clip&&clip.meta.id===m.id);
+    b.innerHTML=`<img src="/clips/${m.id}/thumb.png" alt=""><span></span>`;b.querySelector("span").textContent=`${m.settings.motion} · ${prompts(m)[0]||m.id}`;b.title=prompts(m).join(" → ");b.onclick=()=>openClip(m);el.appendChild(b)}
+  if(select){const m=list.find(x=>x.id===select);if(m)await openClip(m)}else if(!clip&&list[0]&&!rendering)await openClip(list[0])}
+async function openClip(m){stopSound();const buf=await (await fetch(`/clips/${m.id}/gray.bin`)).arrayBuffer();clip={meta:m,gray:new Uint8Array(buf)};label(m.w,m.h);t0=performance.now();
+  $("title").textContent=m.id.toUpperCase();const s=m.settings;
+  $("clipInfo").textContent=`${prompts(m).join(" → ")} · ${m.w}×${m.h} · ${m.seconds}s · ${s.bpm} BPM · seed ${s.seed} · rendered in ${m.render_seconds}s${m.audio_name?" · "+m.audio_name:""}`;
+  for(const id of ["useSettings","continue","mp4","del"])$(id).disabled=false;
+  $("audio").src=m.audio?`/clips/${m.id}/${m.audio}`:"";$("sound").disabled=!m.audio;
+  document.querySelectorAll("#clips .pic").forEach(b=>b.setAttribute("aria-pressed",b.dataset.id===m.id));if(!playing)showFrame(t0)}
+function stopSound(){soundOn=false;$("audio").pause();$("sound").setAttribute("aria-pressed",false);$("sound").textContent="SOUND: OFF"}
+$("sound").onclick=()=>{if(!clip||!clip.meta.audio)return;if(soundOn){stopSound();return}soundOn=true;$("audio").currentTime=0;$("audio").play();$("sound").setAttribute("aria-pressed",true);$("sound").textContent="SOUND: ON";playing=true;$("play").setAttribute("aria-pressed",true)};
+$("play").onclick=()=>{playing=!playing;$("play").setAttribute("aria-pressed",playing);if(playing){t0=performance.now();if(soundOn)$("audio").play()}else $("audio").pause()};
+$("useSettings").onclick=()=>{const s=clip.meta.settings;Object.assign(S,{style:s.style||DEFAULT_STYLE,motion:s.motion,mirror:s.mirror,bars:GROUPS.bars.includes(s.bars)?s.bars:S.bars,loop:s.loop?"on":"off",quality:s.quality||"fast",size:s.size||256,bpm:s.bpm,seed:s.seed});
+  for(const k of SLIDERS)if(s[k]!=null)S[k]=Math.round(s[k]*100);
+  if(s.chain){S.chain=s.chain.map(c=>({prompt:c.prompt,src:c.src}));say("CHAIN AND SETTINGS COPIED")}else say("SETTINGS COPIED · THIS OLDER CLIP SAVED NO CHAIN");save();syncInputs();drawChain();drawCands()};
+$("continue").onclick=()=>{const src=`clips/${clip.meta.id}/last.png`;if(S.chain[0]&&S.chain[0].src===src){say("ALREADY AT THE START OF THE CHAIN");return}const p=prompts(clip.meta);S.chain.unshift({prompt:p[p.length-1]||S.prompt,src});save();drawChain();say("THIS CLIP'S LAST FRAME NOW STARTS THE CHAIN")};
+$("mp4").onclick=async()=>{if(!clip)return;say("WRITING MP4…");$("mp4").disabled=true;try{const r=await fetch(`/api/clips/${clip.meta.id}/export`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(lookJSON())});
+  if(!r.ok)say(String((await r.json()).detail||"export failed").toUpperCase());else{const a=document.createElement("a");a.href=URL.createObjectURL(await r.blob());a.download=clip.meta.id+".mp4";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);say("MP4 SAVED IN THIS LOOK")}}catch(e){say("SERVER NOT ANSWERING")}$("mp4").disabled=false};
+$("del").onclick=async()=>{if(!clip||!confirm("Delete this clip from disk?"))return;const id=clip.meta.id;await fetch("/api/clips/"+id,{method:"DELETE"});S.chain=S.chain.filter(c=>!c.src.startsWith(`clips/${id}/`));save();drawChain();clip=null;stopSound();
+  const c=$("screen").getContext("2d");c.fillStyle="#0c0f15";c.fillRect(0,0,$("screen").width,$("screen").height);$("title").textContent="NO CLIP YET";$("clipInfo").textContent="";for(const k of ["useSettings","continue","mp4","del"])$(k).disabled=true;loadClips()};
+
+function showFrame(now){const m=clip.meta,sec=soundOn?$("audio").currentTime:(now-t0)/1000,f=Math.floor(sec*m.fps)%m.frames,n=m.w*m.h;paint($("screen"),clip.gray.subarray(f*n,(f+1)*n),m.w,m.h)}
+function tick(now){if(clip&&!rendering&&playing)showFrame(now);requestAnimationFrame(tick)}
+label(256,136);syncInputs();drawChain();drawCands();loadClips();poll();requestAnimationFrame(tick);
+</script></body></html>

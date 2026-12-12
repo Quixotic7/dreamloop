@@ -1,0 +1,9 @@
+# downloaded models, the Python environment, and everything the tool makes
+models/
+.venv/
+clips/
+sketches/
+uploads/
+__pycache__/
+.DS_Store
+first-clip-sheet.png
