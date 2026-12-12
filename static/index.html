@@ -261,11 +261,11 @@ function smallCanvas(src){const cv=document.createElement("canvas");cv.width=256
 
 function addToChain(c,at){S.chain.splice(at==null?S.chain.length:at,0,{prompt:c.prompt,src:c.src});save();drawChain();drawCands();say("ADDED TO THE CHAIN · "+S.chain.length+" PICTURES")}
 function zoomButton(fn,what){const z=document.createElement("button");z.className="z";z.textContent="⛶";z.title="See it full size";z.setAttribute("aria-label","See full size: "+what);z.onclick=e=>{e.stopPropagation();fn()};return z}
-function drawCands(){const el=$("cands");el.innerHTML="";S.cands.forEach((c,i)=>{const w=document.createElement("div");w.className="cand";w.draggable=true;
+function drawCands(){const el=$("cands");if(hover&&el.matches(":hover"))hoverOff();el.innerHTML="";S.cands.forEach((c,i)=>{const w=document.createElement("div");w.className="cand";w.draggable=true;
   w.ondragstart=e=>{hoverOff();drag={kind:"cand",c};e.dataTransfer.effectAllowed="copy";e.dataTransfer.setData("text/plain",c.src)};w.ondragend=dragDone;
   const b=document.createElement("button");b.className="pic"+(S.chain.some(x=>x.src===c.src)?" added":"");b.title="Click to add to the chain, or drag it to a place in the chain: "+c.prompt;b.setAttribute("aria-label","Add to the chain: "+c.prompt);
   b.appendChild(smallCanvas(c.src));b.onclick=()=>addToChain(c);w.appendChild(b);w.appendChild(zoomButton(()=>openView(S.cands,i,true),c.prompt));hoverable(w,c);el.appendChild(w)});repaintSmall()}
-function drawChain(){const el=$("chain");el.innerHTML="";$("chainCount").textContent=S.chain.length?S.chain.length+" PICTURES · the clip travels through them in order":"";
+function drawChain(){const el=$("chain");if(hover&&el.matches(":hover"))hoverOff();el.innerHTML="";$("chainCount").textContent=S.chain.length?S.chain.length+" PICTURES · the clip travels through them in order":"";
   if(!S.chain.length){el.innerHTML='<div class="empty">Empty. Sketch a prompt, then click the pictures you want, in order.</div>';return}
   S.chain.forEach((c,i)=>{if(i){const a=document.createElement("span");a.className="arrow";a.textContent="→";el.appendChild(a)}
     const d=document.createElement("div");d.className="link";d.draggable=true;d.tabIndex=0;d.dataset.i=i;
@@ -369,7 +369,7 @@ async function start(test){if(rendering){await fetch("/api/cancel",{method:"POST
   if(!S.chain.length){say("THE CHAIN IS EMPTY: SKETCH, THEN CLICK A PICTURE");return}
   const r=await fetch("/api/render",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(params(test))});
   if(!r.ok){say(((await r.json()).detail||"could not start").toUpperCase());return}
-  stopSound();rendering=true;lastN=-1;liveFrame=null;setBusy(true);poll()}
+  stopSound();hover=null;rendering=true;lastN=-1;liveFrame=null;setBusy(true);poll()}
 $("dream").onclick=()=>start(false);$("test").onclick=()=>start(true);
 function setBusy(b){$("dream").textContent=b?"STOP":"DREAM";$("test").disabled=b}
 function label(w,h){$("px").textContent=`${w}×${h} VIRTUAL PX · 12 FPS`}
@@ -382,7 +382,7 @@ async function poll(){let st;try{st=await (await fetch("/api/state")).json()}cat
   if(j.state==="running"){rendering=true;setBusy(true);
     say(`DREAMING · FRAME ${j.done} / ${j.total||"…"}${j.eta!=null?" · "+Math.ceil(j.eta)+" S LEFT":""}`);
     $("prog").style.width=(j.total?j.done/j.total*100:0)+"%";
-    if(st.frame_n!==lastN&&st.frame_n>0){lastN=st.frame_n;const b=new Uint8Array(await (await fetch("/api/frame?"+lastN)).arrayBuffer());if(j.w&&b.length===j.w*j.h){liveFrame={g:b,w:j.w,h:j.h};if(!hover){label(j.w,j.h);paint($("screen"),b,j.w,j.h);$("title").textContent="RENDERING"}}}
+    if(st.frame_n!==lastN&&st.frame_n>0){lastN=st.frame_n;const b=new Uint8Array(await (await fetch("/api/frame?"+lastN)).arrayBuffer());if(j.w&&(b.length===j.w*j.h||b.length===j.w*j.h*3)){liveFrame={g:b,w:j.w,h:j.h};if(!hover){label(j.w,j.h);paint($("screen"),b,j.w,j.h);$("title").textContent="RENDERING"}}}
     setTimeout(poll,120);return}
   if(rendering){rendering=false;setBusy(false);$("prog").style.width="0";
     if(j.state==="done"){say("DONE");await loadClips(j.clip)}
