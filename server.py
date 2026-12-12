@@ -109,7 +109,7 @@ def sketch(params: dict):
     seed = int(params.get("seed") or random.randrange(1, 10 ** 6))
     t0 = time.time()
     g = engine.sketch(dreamer, params.get("prompt") or "", params.get("style") or engine.DEFAULT_STYLE,
-                      n, seed, params.get("quality") or "fast", bool(params.get("colour")))
+                      n, seed, params.get("quality") or "fast", bool(params.get("colour")), params.get("size") or 256)
     out = []
     for k in range(n):
         name = f"{time.strftime('%Y%m%d-%H%M%S')}-{seed}-{k}.png"

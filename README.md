@@ -2,7 +2,8 @@
 
 A local web tool for making evolving, hypnotic 1-bit visuals, in the style of Deforum: each frame is the last
 frame moved a little and painted over again by a diffusion model, while the prompt slowly changes. Made for the
-Fever Dream visualizer (256×136 or 512×272, dithered to two colours).
+Fever Dream visualizer (640×264, or 256×136 and 512×272 for the fever screen; dithered to two colours or to an old
+machine's palette).
 
 ![A 64-second looping clip: a tunnel through twelve chained pictures, dithered to two colours](docs/preview.gif)
 

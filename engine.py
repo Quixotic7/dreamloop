@@ -25,6 +25,17 @@ TINY_VAE = "madebyollin/taesd"
 OUT_W, OUT_H = 256, 136          # the visualizer's virtual pixels
 FPS = 12
 SIZES = {"fast": (512, 272), "fine": (768, 408)}     # the size the model paints at
+# size on the page -> (the frames saved, the size the model paints at instead of SIZES)
+# 640x264 is the Fever Dream visualizer's own screen; its fine size is 1% off that shape, the
+# nearest the model's steps of 8 allow.
+OUTPUTS = {256: ((256, 136), None), 512: ((512, 272), None),
+           640: ((640, 264), {"fast": (640, 264), "fine": (960, 400)})}
+
+
+def sizes(size, quality):
+    out, paint = OUTPUTS.get(int(size or 256), OUTPUTS[256])
+    table = paint or SIZES
+    return out, table.get(quality, table["fast"])
 TONE_MATCH = 0.3
 
 DEFAULT_STYLE = ("monochrome, greyscale, dark, horror, surreal, chiaroscuro, dramatic lighting, "
@@ -278,9 +289,9 @@ def full_prompt(prompt, style, colour=False):
     return ", ".join(s for s in ((prompt or "").strip(" ,"), (style or "").strip(" ,")) if s)
 
 
-def sketch(dreamer, prompt, style, n, seed, quality="fast", colour=False):
+def sketch(dreamer, prompt, style, n, seed, quality="fast", colour=False, size=256):
     """n quick pictures of one prompt, to choose from. Returns n x 1 x H x W grey, or n x 3 in colour."""
-    w, h = SIZES.get(quality, SIZES["fast"])
+    _, (w, h) = sizes(size, quality)
     emb = dreamer.embed(full_prompt(prompt, style, colour))
     with dreamer.lock:
         lat = dreamer.denoise(None, emb, (n, 4, h // 8, w // 8), 1.0, 4, torch.Generator().manual_seed(seed))
@@ -309,9 +320,7 @@ def _render(dreamer, p, out_dir, on_frame, should_stop):
     """p: settings from the page. p["chain"] is the list of chosen pictures, each
     {"prompt", "image_path"}; the clip starts on the first and travels to each in turn."""
     fps = FPS
-    w, h = SIZES.get(p.get("quality", "fast"), SIZES["fast"])
-    big = int(p.get("size") or 256) == 512                    # 512x272 fills Feverdream's expand screen
-    ow, oh = (OUT_W * 2, OUT_H * 2) if big else (OUT_W, OUT_H)
+    (ow, oh), (w, h) = sizes(p.get("size"), p.get("quality", "fast"))
     bpm = float(p.get("bpm") or 120)
     bars = float(p.get("bars") or 4)
     n = max(8, round(bars * 4 * 60.0 / bpm * fps))

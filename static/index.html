@@ -182,9 +182,9 @@ const SYSTEMS={
    CHROME:grad("000000 203050 6080A0 C0D0E0 F0F0F0",8,4),SUNSET:grad("100020 602060 D04040 F0A040 F0F0A0",8,4)}},
  genesis:{name:"SEGA GENESIS",bits:3,ramps:{MIDNIGHT:grad("000000 000060 2040C0 40A0E0 E0E0E0",8,3),BLAST:grad("000000 600020 E02000 E0A000 E0E0A0",8,3),EMERALD:grad("000000 004020 00A040 80E040 E0E0C0",8,3),
    NEON:grad("000020 6000A0 E000A0 E08060 E0E000",8,3),STEEL:grad("000000 202040 606080 A0A0C0 E0E0E0",8,3)}}};
-const GROUPS={colour:["grey","colour"],pixel:[1,2,4,8],motion:["tunnel","retreat","spiral","drift","breathe","still"],mirror:["off","mirror","quad"],bars:[2,4,8,16],size:[256,512],loop:["on","off"],quality:["fast","fine"],ink:Object.keys(INKS),
+const GROUPS={colour:["grey","colour"],pixel:[1,2,4,8],motion:["tunnel","retreat","spiral","drift","breathe","still"],mirror:["off","mirror","quad"],bars:[2,4,8,16],size:[256,512,640],loop:["on","off"],quality:["fast","fine"],ink:Object.keys(INKS),
   pattern:["bayer2","bayer4","bayer8","dots","lines","diag","cross","noise","hard","custom"],scale:[1,2,3],invert:["off","on"]};
-const LABELS={bayer2:"BAYER 2",bayer4:"BAYER 4",bayer8:"BAYER 8",scale:v=>v+"×",pixel:v=>v+"×"};
+const LABELS={bayer2:"BAYER 2",bayer4:"BAYER 4",bayer8:"BAYER 8",scale:v=>v+"×",pixel:v=>v+"×",size:v=>({256:"256×136",512:"512×272",640:"640×264"})[v]};
 const SLIDERS=["speed","mutation","detail","pull","react"],LOOKS=["bright","contrast","gamma"];
 let S=Object.assign({prompt:"giant eye, eyelid, veins",style:DEFAULT_STYLE,chain:[],cands:[],motion:"tunnel",mirror:"off",bars:4,size:256,loop:"on",quality:"fast",ink:"amber",
   pattern:"bayer4",palette:"1bit",ramp:"",pixel:1,colour:"grey",scale:1,invert:"off",bright:0,contrast:100,gamma:100,speed:50,mutation:50,detail:50,pull:60,react:50,bpm:120,seed:"",stylePreset:"dark horror",rlen:4,themes:Object.keys(POOLS),always:""},JSON.parse(localStorage.getItem("dreamloop3")||"{}"));
@@ -339,7 +339,7 @@ for(const f of ["prompt","bpm","seed"])$(f).oninput=e=>{S[f]=e.target.value;save
 $("style").oninput=e=>{S.style=e.target.value;S.stylePreset=Object.keys(STYLES).find(k=>STYLES[k]===S.style.trim())||"custom";$("stylePreset").value=S.stylePreset;save()};
 
 async function doSketch(){if(rendering){say("BUSY RENDERING");return}$("sketch").disabled=true;say("SKETCHING…");
-  try{const r=await fetch("/api/sketch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:S.prompt,style:S.style,n:6,quality:S.quality,colour:S.colour==="colour"})});const j=await r.json();
+  try{const r=await fetch("/api/sketch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:S.prompt,style:S.style,n:6,quality:S.quality,size:S.size,colour:S.colour==="colour"})});const j=await r.json();
     if(!r.ok)say(String(j.detail||"sketch failed").toUpperCase());else{S.cands=j.sketches;save();drawCands();say(`6 SKETCHES IN ${j.seconds} S · CLICK TO ADD TO THE CHAIN`)}}
   catch(e){say("SERVER NOT ANSWERING")}$("sketch").disabled=false}
 $("sketch").onclick=doSketch;
@@ -372,7 +372,7 @@ async function start(test){if(rendering){await fetch("/api/cancel",{method:"POST
   stopSound();hover=null;rendering=true;lastN=-1;liveFrame=null;setBusy(true);poll()}
 $("dream").onclick=()=>start(false);$("test").onclick=()=>start(true);
 function setBusy(b){$("dream").textContent=b?"STOP":"DREAM";$("test").disabled=b}
-function label(w,h){$("px").textContent=`${w}×${h} VIRTUAL PX · 12 FPS`}
+function label(w,h){$("screen").style.aspectRatio=w+"/"+h;$("px").textContent=`${w}×${h} VIRTUAL PX · 12 FPS`}
 
 async function poll(){let st;try{st=await (await fetch("/api/state")).json()}catch(e){say("SERVER NOT ANSWERING");setTimeout(poll,2000);return}
   const j=st.job;
