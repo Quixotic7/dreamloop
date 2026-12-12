@@ -8,7 +8,7 @@ Fever Dream visualizer (256×136 or 512×272, dithered to two colours).
 
 *One clip, 512×272, twelve pictures in the chain, 91 seconds to render. Shown at its real size.*
 
-![Five clips, each travelling eye → tentacle monster → cathedral → eye](docs/chained-clips-sheet.png)
+![The twelve pictures that clip travels through, as they appear in it](docs/tunnel-chain-sheet.png)
 
 ## How it works
 
@@ -18,6 +18,11 @@ Fever Dream visualizer (256×136 or 512×272, dithered to two colours).
    (tunnel, spiral, drift, breathe…), in time with a tempo or an audio track.
 4. **Look.** Dither pattern, brightness, contrast, gamma and ink colour are applied live in the page, with no
    re-render. Custom dither patterns load from a small grey PNG tile.
+5. **Palette.** Besides 1-bit, the same clip can be shown in the colours of an old machine: Commodore 64, NES,
+   Game Boy, Atari 2600, SNES, Amiga or Sega Genesis. Each has several colour ramps, and a pixel size (1×–8×)
+   makes the picture chunkier. This is live too, and MP4 export uses it.
+
+![One clip in six palettes: C64, NES, Game Boy, Atari 2600, SNES, Genesis](docs/palettes-sheet.png)
 
 Each clip is saved in `clips/<id>/` as `gray.bin` (8-bit grey frames, `frames × h × w` bytes), `meta.json`
 (settings, seed, per-frame audio curves) and the chosen pictures. MP4 export writes `look.mp4` and `look.json`.

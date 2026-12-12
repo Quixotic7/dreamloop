@@ -189,6 +189,13 @@ def export(clip_id: str, look: dict):
         arr = np.array(matrix, dtype=np.float32)
         if arr.ndim != 2 or arr.size == 0 or arr.shape[0] > 128 or arr.shape[1] > 128:
             raise HTTPException(400, "the dither pattern must be a grid no larger than 128 by 128")
+    ramp = look.get("ramp")
+    if ramp is not None:
+        arr = np.array(ramp)
+        if arr.ndim != 2 or arr.shape[1] != 3 or not 2 <= arr.shape[0] <= 64 or arr.min() < 0 or arr.max() > 255:
+            raise HTTPException(400, "the colours must be 2 to 64 red, green, blue values")
+    if not 1 <= int(look.get("pixel", 1)) <= 16:
+        raise HTTPException(400, "the pixel size must be 1 to 16")
     frames = np.fromfile(os.path.join(d, "gray.bin"), dtype=np.uint8).reshape(m["frames"], m["h"], m["w"])
     audio = os.path.join(d, m["audio"]) if m.get("audio") else None
     out = os.path.join(d, "look.mp4")

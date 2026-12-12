@@ -28,6 +28,7 @@ textarea{min-height:58px;resize:vertical;line-height:1.5}
 select{width:100%;background:#0f141c;color:var(--ink);border:1px solid #394351;border-radius:3px;padding:8px;cursor:pointer}select:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 .toggles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.toggles button{padding:7px 2px;font-size:11px}
 .sub2{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
+[hidden]{display:none!important}.ramps{display:flex;flex-wrap:wrap;gap:6px}.ramps button{width:72px;height:26px;padding:0;border:1px solid #394351;border-radius:3px;image-rendering:pixelated}.ramps button[aria-pressed="true"]{outline:2px solid var(--cyan);outline-offset:2px}
 .group{display:flex}.group button{flex:1;border-radius:0;margin-left:-1px;padding:8px 2px;font-size:11px;white-space:nowrap}
 .group button:first-child{border-radius:3px 0 0 3px;margin-left:0}.group button:last-child{border-radius:0 3px 3px 0}
 .row{display:flex;gap:6px;align-items:center}.row>*{flex:1;min-width:0}
@@ -78,10 +79,15 @@ select{width:100%;background:#0f141c;color:var(--ink);border:1px solid #394351;b
 <section class="box"><div class="head"><span>CHAIN</span><span id="chainCount"></span></div><div class="chain" id="chain"></div></section>
 
 <section class="box"><div class="head"><span>LOOK</span><span>live: changes every picture, nothing is re-rendered</span></div>
-<div class="lab">DITHER PATTERN</div><div class="group" id="pattern" role="group" aria-label="Dither pattern"></div>
+<div class="cols">
+<div class="field"><label for="palette">PALETTE</label><select id="palette"></select></div>
+<div class="field"><div class="lab">PIXEL SIZE</div><div class="group" id="pixel" role="group" aria-label="Pixel size"></div></div>
+</div>
+<div class="field" id="rampField"><div class="lab"><span>COLOURS</span><span id="rampName"></span></div><div class="ramps" id="ramps" role="group" aria-label="Colour ramp"></div></div>
+<div class="lab" style="margin-top:12px">DITHER PATTERN</div><div class="group" id="pattern" role="group" aria-label="Dither pattern"></div>
 <div class="cols" style="margin-top:12px">
 <div class="field"><div class="lab">PATTERN SIZE</div><div class="group" id="scale" role="group" aria-label="Pattern size"></div></div>
-<div class="field"><div class="lab">INK</div><div class="group" id="ink" role="group" aria-label="Ink colour"></div></div>
+<div class="field" id="inkField"><div class="lab">INK</div><div class="group" id="ink" role="group" aria-label="Ink colour"></div></div>
 <div class="field"><div class="lab">INVERT</div><div class="group" id="invert" role="group" aria-label="Invert"></div></div>
 <div class="field"><label for="bright">BRIGHTNESS <output id="brightV"></output></label><input id="bright" type="range" min="-50" max="50"></div>
 <div class="field"><label for="contrast">CONTRAST <output id="contrastV"></output></label><input id="contrast" type="range" min="50" max="400"></div>
@@ -150,12 +156,35 @@ const STYLES={"biomech":"monochrome, greyscale, biomechanical, alien, bones and 
   "psychedelic":"monochrome, greyscale, psychedelic, op art, fractal, kaleidoscope, hypnotic patterns, high contrast, intricate, masterpiece, best quality",
   "woodcut":"monochrome, greyscale, woodcut, linocut, bold black shapes, expressionist, stark, high contrast, masterpiece, best quality"};
 const DEFAULT_STYLE=STYLES["dark horror"];
-const GROUPS={motion:["tunnel","retreat","spiral","drift","breathe","still"],mirror:["off","mirror","quad"],bars:[2,4,8,16],size:[256,512],loop:["on","off"],quality:["fast","fine"],ink:Object.keys(INKS),
+// ---- colour palettes of old machines. A ramp is a row of that machine's colours from dark to light;
+// the grey picture is spread along it and dithered between neighbours. 1-BIT is the ramp paper, ink.
+const hx=s=>s.match(/../g).map(v=>parseInt(v,16)),fixed=s=>s.split(" ").map(hx),luma=c=>c[0]*.299+c[1]*.587+c[2]*.114;
+// a ramp through colour stops, in n steps, snapped to the machine's bits per channel
+function grad(stops,n,bits){const st=fixed(stops),q=255/((1<<bits)-1),out=[];for(let i=0;i<n;i++){const t=i/(n-1)*(st.length-1),a=Math.min(st.length-2,t|0),f=t-a,c=[0,1,2].map(k=>Math.round(Math.round((st[a][k]+(st[a+1][k]-st[a][k])*f)/q)*q));
+  if(!out.length||out[out.length-1].join()!==c.join())out.push(c)}return out}
+const C64="000000 FFFFFF 813338 75CEC8 8E3C97 56AC4D 2E2C9B EDF171 8E5029 553800 C46C71 4A4A4A 7B7B7B A9FF9F 706DEB B2B2B2";
+const tia=s=>fixed("000000 "+s);
+const SYSTEMS={
+ c64:{name:"COMMODORE 64",ramps:{BOOT:fixed("2E2C9B 706DEB"),BLUE:fixed("000000 2E2C9B 706DEB 75CEC8 FFFFFF"),FIRE:fixed("000000 553800 813338 8E5029 C46C71 EDF171 FFFFFF"),GREEN:fixed("000000 4A4A4A 56AC4D A9FF9F FFFFFF"),
+   PURPLE:fixed("000000 2E2C9B 8E3C97 C46C71 B2B2B2 FFFFFF"),GREY:fixed("000000 4A4A4A 7B7B7B B2B2B2 FFFFFF"),"ALL 16":fixed(C64).sort((a,b)=>luma(a)-luma(b))}},
+ nes:{name:"NES",ramps:{BLUE:fixed("000000 0000BC 0078F8 3CBCFC A4E4FC FCFCFC"),RED:fixed("000000 A81000 F83800 F87858 F0D0B0 FCFCFC"),GREEN:fixed("000000 006800 00A800 58D854 B8F8B8 FCFCFC"),PURPLE:fixed("000000 4428BC 6844FC 9878F8 D8B8F8 FCFCFC"),
+   MAGENTA:fixed("000000 940084 D800CC F878F8 F8B8F8 FCFCFC"),GOLD:fixed("000000 503000 AC7C00 F8B800 F8D878 FCFCFC"),TEAL:fixed("000000 004058 008888 00E8D8 00FCFC FCFCFC"),GREY:fixed("000000 7C7C7C BCBCBC F8F8F8")}},
+ gb:{name:"GAME BOY",ramps:{DMG:fixed("0F380F 306230 8BAC0F 9BBC0F"),POCKET:fixed("1F1F1F 4D533C 8B956D C4CFA1")}},
+ atari:{name:"ATARI 2600",ramps:{GREY:tia("4A4A4A 6F6F6F 8E8E8E AAAAAA C0C0C0 D6D6D6 ECECEC"),GOLD:tia("484800 69690F 86861D A2A22A BBBB35 D2D240 E8E84A FCFC54"),ORANGE:tia("901C00 A33915 B55328 C66C3A D5824A E39759 F0AA67 FCBC74"),
+   RED:tia("940000 A71A1A B83232 C84848 D65C5C E46F6F F08080 FC9090"),PURPLE:tia("500084 68199A 7D30AD 9246C0 A459D0 B56CE0 C57CEE D48CFC"),BLUE:tia("000094 181AA7 2D32B8 4248C8 545CD6 656FE4 7580F0 8490FC"),
+   TEAL:tia("004030 18624E 2D8169 429E82 54B899 65D1AE 75E7C2 84FCD4"),GREEN:tia("004400 1A661A 328432 48A048 5CBA5C 6FD26F 80E880 90FC90")}},
+ snes:{name:"SNES",ramps:{TWILIGHT:grad("080818 302060 803080 E06080 F8B080 F8F0C0",12,5),FOREST:grad("001018 104038 208048 88C040 F0F088",12,5),EMBER:grad("100008 601010 C03010 F89020 F8E060 F8F8E0",12,5),
+   ICE:grad("000820 103070 2080C0 60D0E8 E8F8F8",12,5),DREAM:grad("100828 4020A0 2090D0 60E0A0 F8F8A0 F8F8F8",12,5)}},
+ amiga:{name:"AMIGA",ramps:{WORKBENCH:fixed("000022 0055AA FF8800 FFFFFF"),COPPER:grad("000000 400080 C00060 F08000 F0F000 F0F0F0",16,4),"DEMO BLUE":grad("000010 002060 0060C0 40C0F0 F0F0F0",8,4),
+   CHROME:grad("000000 203050 6080A0 C0D0E0 F0F0F0",8,4),SUNSET:grad("100020 602060 D04040 F0A040 F0F0A0",8,4)}},
+ genesis:{name:"SEGA GENESIS",ramps:{MIDNIGHT:grad("000000 000060 2040C0 40A0E0 E0E0E0",8,3),BLAST:grad("000000 600020 E02000 E0A000 E0E0A0",8,3),EMERALD:grad("000000 004020 00A040 80E040 E0E0C0",8,3),
+   NEON:grad("000020 6000A0 E000A0 E08060 E0E000",8,3),STEEL:grad("000000 202040 606080 A0A0C0 E0E0E0",8,3)}}};
+const GROUPS={pixel:[1,2,4,8],motion:["tunnel","retreat","spiral","drift","breathe","still"],mirror:["off","mirror","quad"],bars:[2,4,8,16],size:[256,512],loop:["on","off"],quality:["fast","fine"],ink:Object.keys(INKS),
   pattern:["bayer2","bayer4","bayer8","dots","lines","diag","cross","noise","hard","custom"],scale:[1,2,3],invert:["off","on"]};
-const LABELS={bayer2:"BAYER 2",bayer4:"BAYER 4",bayer8:"BAYER 8",scale:v=>v+"×"};
+const LABELS={bayer2:"BAYER 2",bayer4:"BAYER 4",bayer8:"BAYER 8",scale:v=>v+"×",pixel:v=>v+"×"};
 const SLIDERS=["speed","mutation","detail","pull","react"],LOOKS=["bright","contrast","gamma"];
 let S=Object.assign({prompt:"giant eye, eyelid, veins",style:DEFAULT_STYLE,chain:[],cands:[],motion:"tunnel",mirror:"off",bars:4,size:256,loop:"on",quality:"fast",ink:"amber",
-  pattern:"bayer4",scale:1,invert:"off",bright:0,contrast:100,gamma:100,speed:50,mutation:50,detail:50,pull:60,react:50,bpm:120,seed:"",stylePreset:"dark horror",rlen:4,themes:Object.keys(POOLS),always:""},JSON.parse(localStorage.getItem("dreamloop3")||"{}"));
+  pattern:"bayer4",palette:"1bit",ramp:"",pixel:1,scale:1,invert:"off",bright:0,contrast:100,gamma:100,speed:50,mutation:50,detail:50,pull:60,react:50,bpm:120,seed:"",stylePreset:"dark horror",rlen:4,themes:Object.keys(POOLS),always:""},JSON.parse(localStorage.getItem("dreamloop3")||"{}"));
 let tile=JSON.parse(localStorage.getItem("dreamloopTile")||"null");     // {w,h,data,name}: the custom pattern
 let audio=null,clip=null,playing=true,soundOn=false,t0=performance.now(),rendering=false,lastN=-1,liveFrame=null;
 const save=()=>localStorage.setItem("dreamloop3",JSON.stringify(S));
@@ -174,10 +203,18 @@ const PATTERNS={bayer2:bayer(2),bayer4:B4,bayer8:bayer(8),
   noise:ranked(64,64,()=>rnd()),hard:{w:1,h:1,data:new Float32Array([127.5])}};
 const matrix=()=>S.pattern==="custom"?(tile||B4):PATTERNS[S.pattern];
 function lut(){const t=new Float32Array(256),g=S.gamma/100,c=S.contrast/100,b=S.bright/100;for(let i=0;i<256;i++){let v=i/255;if(S.invert==="on")v=1-v;v=Math.pow(v,g);v=(v-.5)*c+.5+b;t[i]=Math.max(0,Math.min(1,v))*255}return t}
-function paint(cv,gray,w,h){if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}const c=cv.getContext("2d"),im=c.createImageData(w,h),d=im.data,M=matrix(),T=lut(),ink=INKS[S.ink],s=S.scale;
-  for(let y=0,i=0;y<h;y++){const row=((y/s|0)%M.h)*M.w;for(let x=0;x<w;x++,i++){const p=T[gray[i]]>M.data[row+((x/s|0)%M.w)]?ink:PAPER,o=i*4;d[o]=p[0];d[o+1]=p[1];d[o+2]=p[2];d[o+3]=255}}c.putImageData(im,0,0)}
+function ramp(){const sys=SYSTEMS[S.palette];return sys?sys.ramps[S.ramp]||Object.values(sys.ramps)[0]:[PAPER,INKS[S.ink]]}
+// grey -> blocks of S.pixel -> tone -> a place along the ramp -> dithered to the colour either side
+function paint(cv,gray,w,h){if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}const c=cv.getContext("2d"),im=c.createImageData(w,h),d=im.data,M=matrix(),T=lut(),P=ramp(),K=P.length-1,s=S.scale,px=S.pixel||1,gw=Math.ceil(w/px),gh=Math.ceil(h/px);
+  let src=gray;if(px>1){src=new Uint8Array(gw*gh);for(let gy=0;gy<gh;gy++)for(let gx=0;gx<gw;gx++){let t=0,n=0;const y1=Math.min(h,gy*px+px),x1=Math.min(w,gx*px+px);for(let y=gy*px;y<y1;y++)for(let x=gx*px;x<x1;x++){t+=gray[y*w+x];n++}src[gy*gw+gx]=Math.round(t/n)}}
+  const idx=new Uint8Array(gw*gh);for(let y=0,i=0;y<gh;y++){const row=((y/s|0)%M.h)*M.w;for(let x=0;x<gw;x++,i++){const v=T[src[i]]/255*K,a=Math.min(K-1,v|0);idx[i]=(v-a)*255>M.data[row+((x/s|0)%M.w)]?a+1:a}}
+  for(let y=0,o=0;y<h;y++){const r=(y/px|0)*gw;for(let x=0;x<w;x++,o+=4){const p=P[idx[r+(x/px|0)]];d[o]=p[0];d[o+1]=p[1];d[o+2]=p[2];d[o+3]=255}}c.putImageData(im,0,0)}
+function drawRamps(){const sys=SYSTEMS[S.palette];$("rampField").hidden=!sys;$("inkField").hidden=!!sys;$("palette").value=sys?S.palette:"1bit";const el=$("ramps");el.innerHTML="";if(!sys)return;
+  if(!sys.ramps[S.ramp])S.ramp=Object.keys(sys.ramps)[0];$("rampName").textContent=S.ramp+" · "+sys.ramps[S.ramp].length+" COLOURS";
+  for(const [name,cols] of Object.entries(sys.ramps)){const b=document.createElement("button");b.title=name;b.setAttribute("aria-label",name+", "+cols.length+" colours");b.setAttribute("aria-pressed",name===S.ramp);
+    b.style.background="linear-gradient(90deg,"+cols.map((c,i)=>`rgb(${c}) ${i/cols.length*100}% ${(i+1)/cols.length*100}%`).join(",")+")";b.onclick=()=>{S.ramp=name;save();drawRamps();repaintAll()};el.appendChild(b)}}
 function lookJSON(){const M=matrix(),rows=[];for(let y=0;y<M.h;y++)rows.push(Array.from(M.data.subarray(y*M.w,(y+1)*M.w),v=>Math.round(v*100)/100));
-  return{pattern:S.pattern,matrix:rows,scale:S.scale,bright:S.bright/100,contrast:S.contrast/100,gamma:S.gamma/100,invert:S.invert==="on",ink:INKS[S.ink],paper:PAPER}}
+  return{pattern:S.pattern,matrix:rows,scale:S.scale,bright:S.bright/100,contrast:S.contrast/100,gamma:S.gamma/100,invert:S.invert==="on",ink:INKS[S.ink],paper:PAPER,palette:S.palette,ramp_name:SYSTEMS[S.palette]?S.ramp:"",ramp:ramp(),pixel:S.pixel||1}}
 
 // ---- small grey pictures of the chain and the sketches -----------------------------------
 const greys=new Map();       // src -> Uint8Array(256*136) | "loading" | "missing"
@@ -256,10 +293,10 @@ document.addEventListener("keydown",e=>{if(!view)return;if(e.key==="Escape"){e.p
 // ---- controls ----------------------------------------------------------------------------
 function buildGroups(){for(const [name,opts] of Object.entries(GROUPS)){const el=$(name);el.innerHTML="";for(const o of opts){const b=document.createElement("button");const L=LABELS[name]||LABELS[o];b.textContent=typeof L==="function"?L(o):(L||String(o).toUpperCase());b.setAttribute("aria-pressed",String(S[name])==String(o));
   if(name==="pattern"&&o==="custom"&&!tile)b.disabled=true;
-  b.onclick=()=>{S[name]=o;save();buildGroups();if(["ink","pattern","scale","invert"].includes(name))repaintAll()};el.appendChild(b)}}}
+  b.onclick=()=>{S[name]=o;save();buildGroups();if(["ink","pattern","scale","invert","pixel"].includes(name))repaintAll()};el.appendChild(b)}}}
 function fmt(k){return k==="bright"?(S.bright>0?"+":"")+S.bright:LOOKS.includes(k)?(S[k]/100).toFixed(2):S[k]+"%"}
 function syncInputs(){$("prompt").value=S.prompt;$("style").value=S.style;$("bpm").value=S.bpm;$("seed").value=S.seed;for(const s of SLIDERS.concat(LOOKS)){$(s).value=S[s];$(s+"V").textContent=fmt(s)}$("tileName").textContent=tile?`${tile.name} · ${tile.w}×${tile.h}`:"none";
-  S.stylePreset=Object.keys(STYLES).find(k=>STYLES[k]===S.style.trim())||"custom";$("stylePreset").value=S.stylePreset;$("always").value=S.always;$("rlen").value=S.rlen;$("rlenV").textContent=S.rlen+(S.rlen===1?" TAG":" TAGS");drawThemes();buildGroups()}
+  S.stylePreset=Object.keys(STYLES).find(k=>STYLES[k]===S.style.trim())||"custom";$("stylePreset").value=S.stylePreset;$("always").value=S.always;$("rlen").value=S.rlen;$("rlenV").textContent=S.rlen+(S.rlen===1?" TAG":" TAGS");drawThemes();buildGroups();drawRamps()}
 for(const k of Object.keys(STYLES).concat("custom")){const o=document.createElement("option");o.value=k;o.textContent=k==="custom"?"CUSTOM (your own tags)":k.toUpperCase();$("stylePreset").appendChild(o)}
 $("stylePreset").onchange=e=>{if(STYLES[e.target.value])S.style=STYLES[e.target.value];save();syncInputs()};
 $("rlen").oninput=e=>{S.rlen=+e.target.value;$("rlenV").textContent=S.rlen+(S.rlen===1?" TAG":" TAGS");save()};
@@ -273,6 +310,8 @@ function randomPrompt(){const pick=a=>a[Math.floor(Math.random()*a.length)],on=S
   const always=S.always.split(",").map(s=>s.trim()).filter(Boolean),all=themes.flatMap(k=>POOLS[k]);let guard=0;
   while(tags.length<S.rlen&&guard++<200){const t=Math.random()<.3?pick(MOODS):pick(all);if(!tags.includes(t)&&!always.includes(t))tags.push(t)}
   return[tags[0],...always,...tags.slice(1)].join(", ")}
+for(const [k,n] of [["1bit","1-BIT (ink on black)"],...Object.entries(SYSTEMS).map(([k,v])=>[k,v.name])]){const o=document.createElement("option");o.value=k;o.textContent=n;$("palette").appendChild(o)}
+$("palette").onchange=e=>{S.palette=e.target.value;S.ramp="";save();drawRamps();repaintAll()};
 for(const s of SLIDERS.concat(LOOKS)){$(s).oninput=e=>{S[s]=+e.target.value;$(s+"V").textContent=fmt(s);save();if(LOOKS.includes(s))repaintAll()};
   if(LOOKS.includes(s))$(s).ondblclick=()=>{S[s]=s==="bright"?0:100;save();syncInputs();repaintAll()}}
 for(const f of ["prompt","bpm","seed"])$(f).oninput=e=>{S[f]=e.target.value;save()};

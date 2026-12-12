@@ -441,19 +441,36 @@ def apply_tone(v, look):
     return np.clip(v, 0, 1)
 
 
-def write_mp4(frames, fps, path, look=None, audio=None):
-    """look: {"matrix": rows of 0..255 thresholds, "scale", "bright", "contrast", "gamma",
-    "invert", "ink": [r,g,b], "paper": [r,g,b]}. None = Bayer 4x4 in amber."""
-    look = look or {}
+def colour_frames(frames, look):
+    """Grey frames (n, h, w) to RGB in a look, with the same sums as the page's paint().
+    look: {"matrix": rows of 0..255 thresholds, "scale", "bright", "contrast", "gamma", "invert",
+    "ramp": colours dark to light (or "ink" and "paper" for two), "pixel": block size}."""
     n, h, w = frames.shape
+    ramp = look.get("ramp") or [look.get("paper") or (12, 15, 21), look.get("ink") or (245, 128, 37)]
+    ramp = np.array(ramp, np.uint8)
+    k = len(ramp) - 1
+    px = max(1, int(look.get("pixel", 1)))
+    gh, gw = -(-h // px), -(-w // px)
     m = np.array(look.get("matrix") or ((BAYER4 + 0.5) / 16 * 255), dtype=np.float32)
     s = max(1, int(look.get("scale", 1)))
     m = np.kron(m, np.ones((s, s), dtype=np.float32))
-    thr = np.tile(m, (h // m.shape[0] + 1, w // m.shape[1] + 1))[:h, :w]
-    bits = apply_tone(frames / 255.0, look) * 255.0 > thr[None]
-    ink = np.array(look.get("ink") or (245, 128, 37), np.uint8)
-    paper = np.array(look.get("paper") or (12, 15, 21), np.uint8)
-    rgb = np.where(bits[..., None], ink, paper).astype(np.uint8)
+    thr = np.tile(m, (gh // m.shape[0] + 1, gw // m.shape[1] + 1))[:gh, :gw]
+    g = frames.astype(np.float32)
+    if px > 1:
+        g = np.pad(g, ((0, 0), (0, gh * px - h), (0, gw * px - w)), mode="edge")
+        g = np.round(g.reshape(n, gh, px, gw, px).mean(axis=(2, 4)))
+    v = apply_tone(g / 255.0, look) * k
+    a = np.minimum(k - 1, v.astype(np.int32))
+    idx = a + ((v - a) * 255.0 > thr[None])
+    if px > 1:
+        idx = idx.repeat(px, axis=1).repeat(px, axis=2)[:, :h, :w]
+    return ramp[idx]
+
+
+def write_mp4(frames, fps, path, look=None, audio=None):
+    """An MP4 of grey frames in a look (see colour_frames). No look = Bayer 4x4 in amber."""
+    look = look or {}
+    n, h, w = frames.shape
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
            "-r", str(fps), "-i", "-"]
     if audio:
@@ -462,4 +479,11 @@ def write_mp4(frames, fps, path, look=None, audio=None):
     cmd += ["-vf", f"scale={w * k}:{h * k}:flags=neighbor", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "14"]
     if audio:
         cmd += ["-c:a", "copy", "-shortest"]
-    subprocess.run(cmd + [path], input=rgb.tobytes(), check=True)
+    p = subprocess.Popen(cmd + [path], stdin=subprocess.PIPE)
+    try:
+        for i in range(0, n, 48):          # a part at a time: a long clip in colour is large
+            p.stdin.write(colour_frames(frames[i:i + 48], look).tobytes())
+    finally:
+        p.stdin.close()
+        if p.wait():
+            raise RuntimeError("ffmpeg stopped with an error")
