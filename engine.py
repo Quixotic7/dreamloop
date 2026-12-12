@@ -56,7 +56,11 @@ MOTIONS = {
     "drift":   (1.000, 0.0, 7, 0, 0.0),
     "breathe": (1.000, 0.0, 0, 0, 0.035),
     "still":   (1.000, 0.0, 0, 0, 0.0),
+    "orbit":   (1.000, 0.0, 0, 0, 0.0),    # plus yaw(): the picture turns like a turntable
+    "look":    (1.004, 0.0, 0, 0, 0.0),    # plus a slow look around, back to the start every 2 bars
 }
+ORBIT = 0.022        # how far the middle slides each frame, in half-widths, at speed 1
+LOOK = (9.0, 4.0, 0.25)   # look-around reach per frame: across px, up-down px, tilt degrees
 
 
 class Cancelled(Exception):
@@ -160,6 +164,16 @@ def warp(img, zoom, turn_deg, tx_px, ty_px):
     theta = torch.tensor([[[c, -s * h / w, 2 * tx_px / w],
                            [s * w / h, c, 2 * ty_px / h]]], dtype=torch.float32)
     grid = F.affine_grid(theta, img.shape, align_corners=False)
+    return F.grid_sample(img, grid, mode="bilinear", padding_mode="reflection", align_corners=False)
+
+
+def yaw(img, d):
+    """Turn the picture like a drum seen from the side: the middle slides d half-widths across,
+    the left and right edges stay put, so things swing round the centre."""
+    _, _, h, w = img.shape
+    ys = ((torch.arange(h) + 0.5) / h * 2 - 1).view(h, 1).expand(h, w)
+    xs = ((torch.arange(w) + 0.5) / w * 2 - 1).view(1, w).expand(h, w)
+    grid = torch.stack([xs + d * torch.cos(xs * math.pi / 2), ys], dim=-1)[None]
     return F.grid_sample(img, grid, mode="bilinear", padding_mode="reflection", align_corners=False)
 
 
@@ -333,7 +347,8 @@ def _render(dreamer, p, out_dir, on_frame, should_stop):
     detail = float(p.get("detail", 0.5))         # 0..1 -> bold simple shapes .. fine intricate ones
     pull = float(p.get("pull", 0.6))             # 0..1 -> how firmly it lands on each chosen picture
     react = float(p.get("react", 0.5))
-    zoom0, turn0, tx0, ty0, breathe = MOTIONS.get(p.get("motion", "tunnel"), MOTIONS["tunnel"])
+    motion = p.get("motion", "tunnel")
+    zoom0, turn0, tx0, ty0, breathe = MOTIONS.get(motion, MOTIONS["tunnel"])
     sym = p.get("mirror", "off")
     seed = int(p.get("seed") or int(time.time()) % 1000000)
     base_strength = 0.30 + 0.40 * mutation
@@ -399,10 +414,23 @@ def _render(dreamer, p, out_dir, on_frame, should_stop):
             push = react * bass * 0.05
             zoom *= (1 - push) if zoom0 < 1 else (1 + push)
             turn = turn0 * speed * (1 + react * bass)
-            feed = sharpen(warp(g, zoom, turn, tx0 * speed * px, ty0 * speed * px), 0.15)
+            tx, ty = tx0 * speed * px, ty0 * speed * px
+            if motion == "look":                 # the speed of a figure of eight, so it comes back
+                ph = beat_phase * math.pi / 4
+                tx = LOOK[0] * speed * px * math.cos(ph) * (1 + react * bass)
+                ty = LOOK[1] * speed * px * math.cos(2 * ph)
+                turn = LOOK[2] * speed * math.cos(ph + 1.0)
+            moved = warp(g, zoom, turn, tx, ty)
+            if motion == "orbit":
+                moved = yaw(moved, ORBIT * speed * (1 + react * bass))
+            feed = sharpen(moved, 0.15)
             feed = (feed + 0.03 * torch.randn(feed.shape, generator=gen_for(i + 500000))).clamp(0, 1)
-            if a != b and pull > 0:              # in the last part of each leg, lean toward the next picture
-                feed = torch.lerp(feed, keys[b], 0.45 * pull * smooth((f - 0.45) / 0.5))
+            home = loop and i < n and a == K - 1     # the last leg of a loop: back to the first picture
+            if (a != b or home) and pull > 0:    # in the last part of each leg, lean toward the next picture
+                lean = 0.45 * pull * smooth((f - 0.45) / 0.5)
+                if home:                         # and land on it, so the end meets the start
+                    lean = max(lean, 0.85 * pull * smooth((f - 0.6) / 0.4))
+                feed = torch.lerp(feed, keys[b], lean)
             strength = min(0.92, base_strength + react * hit * 0.22)
             lat = dreamer.denoise(dreamer.encode(feed), emb, shape, strength, steps, gen_for(i), fresh)
             target = tones[0]

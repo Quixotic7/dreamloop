@@ -14,9 +14,11 @@ machine's palette).
 ## How it works
 
 1. **Sketch.** Type tags (or press SURPRISE 6) and get six quick pictures in about a second.
+   RANDOM STYLE makes up a style from a medium, an artist or two and a technique; styles you like can be
+   saved under a name. Surprise prompts have a MOOD (dark, mixed, bright).
 2. **Pick.** Click the ones you want. They go into the chain; drag to reorder.
 3. **Dream.** The clip starts on the first picture and travels to each next one, with a chosen motion
-   (tunnel, spiral, drift, breathe…), in time with a tempo or an audio track.
+   (tunnel, spiral, drift, orbit, look, breathe…), in time with a tempo or an audio track.
 4. **Look.** Dither pattern, brightness, contrast, gamma and ink colour are applied live in the page, with no
    re-render. Custom dither patterns load from a small grey PNG tile.
 5. **Palette.** Besides 1-bit, the same clip can be shown in the colours of an old machine: Commodore 64, NES,
